@@ -9,6 +9,7 @@ import { silenciarConsola } from "../../helpers/ctx";
 import { leagues, matches, prodeGroupLeagues, prodeGroupMembers, prodeGroups, prodeMatches, teams, userTeams } from "../../../drizzle/schema";
 import { GET as GET_PRONOSTICOS, PUT } from "../../../src/pages/api/prode/pronosticos";
 import { GET as GET_PARTIDOS } from "../../../src/pages/api/prode/partidos";
+import { GET as GET_MIS_PUNTOS } from "../../../src/pages/api/prode/mis-puntos";
 import { listarCruces } from "../../../src/lib/prode/partidos";
 import { guardarPronostico } from "../../../src/lib/prode/pronosticos";
 
@@ -119,6 +120,13 @@ describe("prode entre amigos: adopción y partidos", () => {
       await t.DB.prepare("UPDATE prode_matches SET closed_at = 1").run();
       expect((await put({ matchId: "superclasico", homeGoals: 3, awayGoals: 0 })).status).toBe(409);
     });
+
+    it("un liga excluido por el admin no acepta pronósticos", async () => {
+      await put({ matchId: "superclasico", homeGoals: 1, awayGoals: 0 });
+      await t.DB.prepare("UPDATE prode_matches SET excluded_at = 1").run();
+      expect((await put({ matchId: "superclasico", homeGoals: 3, awayGoals: 0 })).status).toBe(409);
+      expect(await predicciones()).toEqual([{ match_id: "superclasico", home_goals: 1, pasa: null }]);
+    });
   });
 
   describe("PRODE_AMIGOS=off", () => {
@@ -131,6 +139,13 @@ describe("prode entre amigos: adopción y partidos", () => {
     it("un cruce curado sigue funcionando", async () => {
       await t.db.insert(prodeMatches).values({ matchId: "superclasico", fase: "cuartos", createdAt: AHORA });
       expect((await put({ matchId: "superclasico", homeGoals: 2, awayGoals: 1 }, { PRODE_AMIGOS: " OFF " })).status).toBe(200);
+    });
+
+    it("un liga ya adoptado tampoco acepta pronósticos (vuelve el piloto)", async () => {
+      await put({ matchId: "superclasico", homeGoals: 2, awayGoals: 1 });
+      const res = await put({ matchId: "superclasico", homeGoals: 0, awayGoals: 0 }, { PRODE_AMIGOS: "off" });
+      expect(res.status).toBe(404);
+      expect(await predicciones()).toEqual([{ match_id: "superclasico", home_goals: 2, pasa: null }]);
     });
 
     it("guardarPronostico lo recibe como parámetro", async () => {
@@ -152,6 +167,13 @@ describe("prode entre amigos: adopción y partidos", () => {
       const { partidos } = (await (await callApi(GET_PRONOSTICOS, t.DB, { user: fixtures.user, env })).json()) as any;
       return partidos.find((p: any) => p.id === "superclasico");
     };
+
+    it("mis-puntos con fase=liga trae los puntos del liga; sin fase no los cuenta", async () => {
+      await liga(AUTO);
+      const mis = async (q: string) => (await callApi(GET_MIS_PUNTOS, t.DB, { user: fixtures.user, path: `/api/prode/mis-puntos${q}` })).json() as Promise<any>;
+      expect(await mis("?fase=liga")).toMatchObject({ puntos: 3, exactos: 1, partidos: [{ matchId: "superclasico", fase: "liga", puntos: 3, extra: 0 }] });
+      expect(await mis("")).toMatchObject({ puntos: 0, partidos: [] });
+    });
 
     it("un liga empatado y terminado puntúa: muestra el resultado sin pedir quién pasó", async () => {
       await liga(AUTO);

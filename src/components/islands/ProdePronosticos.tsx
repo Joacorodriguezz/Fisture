@@ -56,19 +56,28 @@ export default function ProdePronosticos() {
     let vivo = true;
     (async () => {
       try {
-        const [rp, rm] = await Promise.all([fetch("/api/prode/partidos"), fetch("/api/prode/mis-puntos")]);
+        const [rp, rm, rl] = await Promise.all([
+          fetch("/api/prode/partidos"),
+          fetch("/api/prode/mis-puntos"),
+          fetch("/api/prode/mis-puntos?fase=liga"),
+        ]);
         const dp = (await rp.json().catch(() => ({}))) as { partidos?: Partido[]; error?: string };
         if (!rp.ok || !Array.isArray(dp.partidos)) {
           if (vivo) setError(mensajeDeError(rp.status, dp.error));
           return;
         }
         if (vivo) setPartidos(dp.partidos);
-        if (rm.ok) {
-          const dm = (await rm.json().catch(() => null)) as { puntos?: number; partidos?: PuntosPartido[] } | null;
-          if (vivo && dm && Array.isArray(dm.partidos)) {
-            setPuntos({ total: dm.puntos ?? 0, porPartido: new Map(dm.partidos.map((p) => [p.matchId, p])) });
-          }
+        // Tus puntos suman los cruces del piloto y los partidos de liga (docs/41 D2)
+        let total = 0;
+        const porPartido = new Map<string, PuntosPartido>();
+        for (const r of [rm, rl]) {
+          if (!r.ok) continue;
+          const dm = (await r.json().catch(() => null)) as { puntos?: number; partidos?: PuntosPartido[] } | null;
+          if (!dm || !Array.isArray(dm.partidos)) continue;
+          total += dm.puntos ?? 0;
+          for (const p of dm.partidos) porPartido.set(p.matchId, p);
         }
+        if (vivo && (rm.ok || rl.ok)) setPuntos({ total, porPartido });
       } catch {
         if (vivo) setError("No se pudo cargar el prode. Probá de nuevo.");
       }

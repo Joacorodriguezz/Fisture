@@ -95,6 +95,8 @@ export async function guardarPronostico(
   // Sin fila en prode_matches: adopción perezosa como liga (docs/41 D1). Un cruce manual sin vínculo no se adopta.
   const adopta = partido.fase === null;
   if (adopta && (!amigos || partido.source === SOURCE_MANUAL)) return { ok: false, status: 404, error: "partido_inexistente" };
+  // Con PRODE_AMIGOS=off un liga ya adoptado tampoco se pronostica: vuelve el piloto (docs/41 D12)
+  if (!amigos && partido.fase === FASE_LIGA) return { ok: false, status: 404, error: "partido_inexistente" };
   if (cierraPronostico(partido, ahora ?? new Date()) || (adopta && !partido.destacada)) return CERRADO;
   const esLiga = adopta || partido.fase === FASE_LIGA;
   // El cierre manda sobre la falta de pasa; estas validaciones van antes de escribir
@@ -124,7 +126,7 @@ export async function guardarPronostico(
     SELECT ${userId}, ${matches.id}, ${marcador.homeGoals}, ${marcador.awayGoals}, ${pasa}, ${ms}, ${ms}
     FROM matches
     JOIN prode_matches ON ${prodeMatches.matchId} = ${matches.id}
-    WHERE ${matches.id} = ${matchId} AND ${pronosticoAbiertoSql(ms)}
+    WHERE ${matches.id} = ${matchId} AND ${pronosticoAbiertoSql(ms)} AND ${prodeMatches.excludedAt} IS NULL
     ON CONFLICT (user_id, match_id) DO UPDATE SET
       home_goals = excluded.home_goals,
       away_goals = excluded.away_goals,
