@@ -546,3 +546,51 @@ Desvíos respecto del diseño, por paso (se completa a medida que se implementa)
   lee del entorno, así que `off` rige tras un deploy (nuevo `__BUILD_ID__`).
 - *E2E*: escenario `prode-partido` en `scripts/e2e-server.mjs` (competencia destacada e inactiva `pp-liga`, partido
   `partido-prode`, compartido entre usuarios; cada uno pronostica lo suyo).
+
+**Paso 6 (login liviano y "Conectar calendario")**
+
+- *Interruptor*: `LOGIN_LIVIANO` (ausente u otro valor = liviano; `off` = login con calendario como antes). Con `off`
+  el callback trata todo login como que otorgó el calendario, aunque el proveedor no informe `scope`: comportamiento
+  idéntico al anterior. Rige tras un deploy.
+- *Scopes del login*: Google pide `openid email profile` con `include_granted_scopes=true` y **sin** `access_type=offline`
+  ni `prompt=consent`: sin calendario no hace falta refresh token, y sin `prompt=consent` no se vuelve a mostrar la
+  pantalla de consentimiento en cada ingreso. Si el usuario ya había dado el calendario, el token del login lo sigue
+  incluyendo y entonces sí se guardan los tokens (comportamiento de siempre). Microsoft pide `openid email profile
+  User.Read` (sin `Calendars.ReadWrite` ni `offline_access`).
+- *Vincular no cambia*: `intent: link` sigue pidiendo los scopes de calendario (el TDD solo hablaba del login). Si el
+  proveedor no otorga el calendario en ese vínculo, la identidad nueva queda sin tokens. Es una decisión a revisar si se
+  quiere que vincular también sea liviano.
+- *`otorgaCalendario(provider, respuesta)`* (`identity.ts`) lee `hasScopes()/scopes()` de Arctic (3.7). Sin `scope` en la
+  respuesta da `false`. Google acepta `calendar.events` o `calendar`; Microsoft `Calendars.ReadWrite` sin distinguir
+  mayúsculas ni el prefijo `https://graph.microsoft.com/`.
+- *`registrarLogin`/altas*: reciben `{ calendario }`. Sin calendario no se tocan tokens (identidad ni `users.*`),
+  `calendar_auth_status` ni `calendar_reconciled_at`; un usuario nuevo nace `not_connected` y sin tokens (identidad
+  incluida: no se guardan access tokens que no sirven). Un usuario legado sin identidad la recibe con los tokens que ya
+  tenía en `users.*`, no con los del login liviano (`getValidAccessToken` lee primero la identidad).
+- *Conectar*: `GET /api/auth/calendario/[provider]?next=` (política `login`; sin sesión redirige al login) con estado
+  `intent: "calendar"` + `userId`. Pide los mismos scopes del login con calendario más `include_granted_scopes=true` en
+  Google. El callback exige sesión del mismo usuario y que la identidad devuelta sea suya (si no, `calendario_identidad`,
+  genérico, sin crear ni vincular nada); si el usuario destildó el calendario en el consentimiento da
+  `calendario_no_otorgado` (si el proveedor no informa scopes se confía en que este flujo lo pidió). Vuelve a `next`
+  (`safeNext`, con ancla) o a `/cuenta?calendario=conectado`.
+- *Proveedor activo al conectar*: si el proveedor conectado no es `users.provider`, pasa a ser el activo **solo** si el
+  usuario está `not_connected` (no hay eventos que queden huérfanos); se actualizan `provider` y `provider_id` y se
+  escriben los tokens también en `users.*`. Con `ok` o `reauth_required` y otro proveedor da
+  `calendario_otro_proveedor` antes de gastar el código (cambiar de calendario sigue fuera de alcance, `docs/18`). Solo
+  se puede conectar un proveedor ya vinculado (identidad propia) o el activo.
+- *Gating con `not_connected`*: `POST /api/calendario/sync` (uno o varios) responde 409 `calendario_no_conectado` con el
+  `provider` activo, sin llamar al proveedor (tras validar el cuerpo). `PATCH /api/equipos/[id]` con `autoSync: true` da
+  el mismo 409 y `POST /api/equipos` sigue al equipo con `autoSync` apagado (no estaba en el TDD: sin eso la UI mostraría un
+  auto-sync prendido que no corre). La reconciliación ya filtraba por `= 'ok'`; un test lo fija. `reauth_required`
+  no cambia. La UI (`SincronizarPartido`, `SincronizarTodo`, `Segmentado`) muestra `AvisoConectarCalendario` con
+  `next` a la página actual; solo aparece tras el intento, no hay prop que lo anticipe.
+- *`/cuenta`*: sección "Calendario" (conectado con X / no conectado / hay que volver a autorizar) con "Conectar
+  calendario" (uno por proveedor vinculado si es `not_connected`; el activo si es `reauth_required`).
+- *Métrica*: `metricas.calendariosNoConectados` en `/api/admin/status`, aparte de `calendariosSinAcceso`.
+- *Textos*: `/login` (según `LOGIN_LIVIANO`), `/ayuda` (pregunta nueva y la de permisos) y `/privacidad` (§3).
+- *Tests*: `tokensFalsos` (`tests/helpers/id-token.ts`) devuelve por defecto un `scope` con calendario, así los tests
+  existentes de login siguen representando "el proveedor otorgó el calendario"; los del login liviano piden
+  `SCOPE_SOLO_LOGIN_*`. Los tests de URL del login existentes fijan `LOGIN_LIVIANO: "off"`. E2E: escenario
+  `sin-calendario` (usuario `not_connected` sembrado; el E2E no pasa por OAuth).
+- *Pendiente*: probar a mano con cuentas reales la respuesta de `scope` de Microsoft (mayúsculas, prefijo) y que un
+  usuario Google con calendario previo recibe `calendar.events` con `include_granted_scopes` sin ver el consentimiento.
