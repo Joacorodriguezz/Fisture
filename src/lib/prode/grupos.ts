@@ -103,6 +103,13 @@ export interface OpcionesGrupo {
   ligas?: string[];
 }
 
+// Condición del batch de edición: el grupo sigue siendo del dueño y TODAS las ligas pedidas siguen siendo destacadas.
+// Evaluada en cada sentencia del mismo batch (una sola transacción): o se aplica el conjunto completo o nada.
+function ligasVigentes(groupId: string, ownerId: string, ids: string[]) {
+  return sql`EXISTS (SELECT 1 FROM prode_groups WHERE id = ${groupId} AND owner_id = ${ownerId})
+    AND (SELECT count(*) FROM leagues WHERE id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) AND is_featured = 1) = ${ids.length}`;
+}
+
 // Inserta las ligas solo si el grupo sigue siendo del dueño y la liga es destacada
 function insertarLigas(db: Database, groupId: string, ownerId: string, ids: string[]) {
   return db.insert(prodeGroupLeagues).select(
@@ -270,8 +277,10 @@ export interface CambiosGrupo {
 }
 
 // Solo el dueño. false si el grupo no existe o no es suyo (el endpoint responde el mismo 404 que el GET).
+// "ligas_invalidas": alguna liga pedida dejó de ser válida entre la validación y la escritura; no se aplica nada
+// del conjunto (el grupo conserva el que tenía, nunca queda vacío; el endpoint responde 409).
 // Todo en un batch, cada sentencia condicionada a que siga siendo el dueño; actualiza updated_at.
-export async function actualizarGrupo(db: Database, userId: string, groupId: string, cambios: CambiosGrupo, ahora = Date.now()): Promise<boolean> {
+export async function actualizarGrupo(db: Database, userId: string, groupId: string, cambios: CambiosGrupo, ahora = Date.now()): Promise<boolean | "ligas_invalidas"> {
   const [grupo] = await db
     .select({ id: prodeGroups.id })
     .from(prodeGroups)
@@ -283,14 +292,31 @@ export async function actualizarGrupo(db: Database, userId: string, groupId: str
   if (cambios.nombre !== undefined) set.name = cambios.nombre;
   if (cambios.premio !== undefined) set.prize = cambios.premio;
   if (cambios.regenerarCodigo) set.inviteCode = generarCodigoInvitacion();
-  const esDueno = sql`EXISTS (SELECT 1 FROM prode_groups WHERE id = ${groupId} AND owner_id = ${userId})`;
+  const { ligas } = cambios;
+  const vigentes = ligas ? ligasVigentes(groupId, userId, ligas) : sql`1`;
 
+  // Primero se agregan las que faltan y después se quitan las que sobran: el grupo nunca queda sin ligas a mitad
+  // de camino (un grupo sin ligas se leería como uno del piloto).
   await db.batch([
-    db.update(prodeGroups).set(set).where(and(eq(prodeGroups.id, groupId), eq(prodeGroups.ownerId, userId))),
-    ...(cambios.ligas
-      ? [db.delete(prodeGroupLeagues).where(and(eq(prodeGroupLeagues.groupId, groupId), esDueno)), insertarLigas(db, groupId, userId, cambios.ligas)]
+    db.update(prodeGroups).set(set).where(and(eq(prodeGroups.id, groupId), eq(prodeGroups.ownerId, userId), sql`${vigentes}`)),
+    ...(ligas
+      ? [
+          db
+            .insert(prodeGroupLeagues)
+            .select(sql`SELECT ${groupId}, l.id FROM leagues AS l WHERE l.id IN (${sql.join(ligas.map((id) => sql`${id}`), sql`, `)}) AND l.is_featured = 1 AND ${vigentes}`)
+            .onConflictDoNothing(),
+          db
+            .delete(prodeGroupLeagues)
+            .where(and(eq(prodeGroupLeagues.groupId, groupId), sql`${prodeGroupLeagues.leagueId} NOT IN (${sql.join(ligas.map((id) => sql`${id}`), sql`, `)})`, sql`${vigentes}`)),
+        ]
       : []),
   ]);
+
+  if (ligas) {
+    // El conjunto final tiene que ser el pedido; si no, alguien lo cambió en el medio
+    const quedaron = await db.select({ id: prodeGroupLeagues.leagueId }).from(prodeGroupLeagues).where(eq(prodeGroupLeagues.groupId, groupId));
+    if (quedaron.length !== ligas.length || !quedaron.every((l) => ligas.includes(l.id))) return "ligas_invalidas";
+  }
   return true;
 }
 
