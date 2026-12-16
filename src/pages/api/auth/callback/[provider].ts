@@ -88,6 +88,10 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
       const userId = estado.userId!;
       const dueno = await buscarUsuario(db, userId);
       if (!dueno) return redirect("/login?error=vinculo_sesion");
+      // El usuario pudo destildar el calendario en la pantalla de consentimiento. Se corta antes de tocar identidades:
+      // si no, la identidad legada nacería con un access token sin calendario que taparía los tokens de users.*.
+      // Si el proveedor no informó scopes (no debería pasar) se confía en que lo pidió este mismo flujo
+      if (scopesInformados && !otorgaCalendario) return conflicto("calendario_no_otorgado", "/cuenta", provider);
       // La identidad devuelta tiene que ser una de este usuario: nunca se crea ni se vincula nada acá
       let identidad = await buscarIdentidad(db, provider, perfil.providerId);
       if (!identidad) {
@@ -95,9 +99,6 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
         if (legado?.id === userId) identidad = await crearIdentidadLegada(env, db, legado, perfil, tokens);
       }
       if (!identidad || identidad.userId !== userId) return conflicto("calendario_identidad", "/cuenta");
-      // El usuario pudo destildar el calendario en la pantalla de consentimiento. Si el proveedor no informó scopes
-      // (no debería pasar) se confía en que lo pidió este mismo flujo
-      if (scopesInformados && !otorgaCalendario) return conflicto("calendario_no_otorgado", "/cuenta", provider);
 
       let activo = dueno;
       if (provider !== dueno.provider) {

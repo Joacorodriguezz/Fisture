@@ -68,6 +68,13 @@ describe("API del calendario con servicio, clientes y D1 reales", () => {
       expect((await agregar({}, usuarioSin() as any)).status).toBe(400);
     });
 
+    it("DELETE también responde 409 sin llamar al proveedor", async () => {
+      const res = await quitar("superclasico", usuarioSin() as any);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "calendario_no_conectado" });
+      expect(http.requests).toHaveLength(0);
+    });
+
     it("reauth_required no es not_connected: sigue por el camino de siempre", async () => {
       const res = await agregar({ matchId: "superclasico" }, { ...fixtures.user, calendarAuthStatus: "reauth_required" } as any);
       expect(res.status).toBe(200);

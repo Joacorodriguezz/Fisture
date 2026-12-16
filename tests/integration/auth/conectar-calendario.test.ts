@@ -237,6 +237,16 @@ describe("conectar calendario", () => {
       expect(await claros("users", "u1")).toMatchObject({ calendar_auth_status: "not_connected", access_token: null });
     });
 
+    it("un usuario legado (sin identidad) que destilda el calendario no gana una identidad con tokens sin calendario", async () => {
+      await sembrar("reauth_required", { tokens: true });
+      await t.DB.prepare("DELETE FROM oauth_identities").run();
+      respuesta({ scope: SCOPE_SOLO_LOGIN_GOOGLE, refresh: null });
+
+      expect(destino(await volver("google"))).toBe("/cuenta?error=calendario_no_otorgado&proveedor=google");
+      expect((await crudo("SELECT COUNT(*) AS n FROM oauth_identities"))[0].n).toBe(0);
+      expect(await claros("users", "u1")).toMatchObject({ access_token: "at-viejo", refresh_token: "rt-viejo" });
+    });
+
     it("si el proveedor no informa scopes se confía en lo que este flujo pidió", async () => {
       await sembrar("not_connected");
       respuesta({ scope: null });

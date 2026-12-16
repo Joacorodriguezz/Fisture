@@ -260,9 +260,10 @@ export async function registrarLogin(
         ? {
             ...(await cargaTokens(env, usuario.id, tokens, (await leerTokenOpcional(env, usuario.refreshToken, usuario.id, "refresh_token")) ?? refreshDeIdentidad)),
             // (Release B: si el legado de users no se lee, el refresh de la identidad —mismo proveedor— evita dejarlo en NULL)
-            // Tokens nuevos del calendario activo: vuelve a tener acceso y reentra primero en la cola del sync (docs/17 B4)
-            calendarAuthStatus: "ok",
-            calendarReconciledAt: null,
+            // Tokens nuevos del calendario activo: vuelve a tener acceso y reentra primero en la cola del sync (docs/17 B4).
+            // Solo con un refresh token nuevo: el login liviano de Google trae el scope ya otorgado
+            // (include_granted_scopes) pero no un refresh token, y uno muerto (reauth_required) seguiría muerto
+            ...(tokens.refreshToken ? { calendarAuthStatus: "ok", calendarReconciledAt: null } : {}),
           }
         : {}),
       ...(perfil.name ? { name: perfil.name } : {}),

@@ -140,9 +140,16 @@ describe("callback: login liviano y calendario", () => {
 
       await entrar("google");
 
-      // El proveedor no reenvió refresh token: se conserva el anterior (D10)
-      expect(await claros(await usuario())).toMatchObject({ access_token: "at-nuevo", refresh_token: "rt-calendario", calendar_auth_status: "ok", calendar_reconciled_at: null });
+      // El proveedor no reenvió refresh token: se conserva el anterior (D10). Sin refresh nuevo no vuelve a la cola
+      expect(await claros(await usuario())).toMatchObject({ access_token: "at-nuevo", refresh_token: "rt-calendario", calendar_auth_status: "ok", calendar_reconciled_at: 777 });
       expect(await claros(await identidad())).toMatchObject({ access_token: "at-nuevo", refresh_token: "rt-calendario" });
+    });
+
+    it("con un refresh token nuevo vuelve a ok y a la cola", async () => {
+      await sembrar("google", "reauth_required", { reconciliado: 555 });
+      respuestaGoogle({ scope: SCOPE_CON_CALENDARIO, access: "at-nuevo", refresh: "rt-nuevo" });
+      await entrar("google");
+      expect(await claros(await usuario())).toMatchObject({ refresh_token: "rt-nuevo", calendar_auth_status: "ok", calendar_reconciled_at: null });
     });
 
     it("un usuario legado (sin identidad) conserva los tokens de calendario de users: la identidad nueva los hereda", async () => {
@@ -160,6 +167,15 @@ describe("callback: login liviano y calendario", () => {
     it("reauth_required sigue reauth_required y no vuelve a la cola", async () => {
       await sembrar("google", "reauth_required", { reconciliado: 555 });
       respuestaGoogle();
+
+      await entrar("google");
+
+      expect(await usuario()).toMatchObject({ calendar_auth_status: "reauth_required", calendar_reconciled_at: 555 });
+    });
+
+    it("reauth_required con el scope ya otorgado pero sin refresh token nuevo (Google con include_granted_scopes) no pasa a ok", async () => {
+      await sembrar("google", "reauth_required", { reconciliado: 555 });
+      respuestaGoogle({ scope: SCOPE_CON_CALENDARIO, access: "at-nuevo", refresh: null });
 
       await entrar("google");
 

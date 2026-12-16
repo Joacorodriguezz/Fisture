@@ -59,6 +59,8 @@ export const DELETE: APIRoute = withApi(async ({ url, locals }) => {
 
   const matchId = url.searchParams.get("matchId");
   if (!matchId) return json({ error: "matchId required" }, 400);
+  // Sin calendario conectado no hay tokens: nunca se llama al proveedor (docs/41 D6)
+  if (calendarioNoConectado(user)) return respuestaCalendarioNoConectado(user);
 
   const env = locals.runtime.env;
   const db = createDb(env.DB);
