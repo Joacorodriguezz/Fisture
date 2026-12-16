@@ -110,6 +110,30 @@ describe("getMetricas", () => {
     for (const dato of [user.id, other.id, "user-3", "g1", "Los pibes", "AAAA", "Ana", "eva@example.test"]) expect(json).not.toContain(dato);
   });
 
+  it("las métricas del piloto no cuentan los partidos liga ni sus pronósticos (docs/41 D2)", async () => {
+    const { user, other } = await seedApp(t.db);
+    const ahora = AHORA.getTime();
+    const base = { homeTeamId: "river", awayTeamId: "boca", leagueId: "test-league", source: "espn" };
+    await t.db.insert(matches).values([
+      { ...base, id: "ml-fin", externalId: "t:lf", status: "finished", dateTime: new Date(ahora - DIA_MS) },
+      { ...base, id: "ml-fut", externalId: "t:lu", status: "scheduled", dateTime: new Date(ahora + DIA_MS) },
+      { ...base, id: "mc-fut", externalId: "t:cu", status: "scheduled", dateTime: new Date(ahora + DIA_MS) },
+    ]);
+    await t.db.insert(prodeMatches).values([
+      { matchId: "ml-fin", fase: "liga", createdAt: AHORA, closedAt: ahora, homeGoals90: 1, awayGoals90: 1 },
+      { matchId: "ml-fut", fase: "liga", createdAt: AHORA },
+      { matchId: "mc-fut", fase: "cuartos", createdAt: AHORA },
+    ]);
+    const p = (userId: string, matchId: string) => ({ userId, matchId, homeGoals: 1, awayGoals: 0, createdAt: AHORA, updatedAt: AHORA });
+    await t.db.insert(prodePredictions).values([p(user.id, "mc-fut"), p(user.id, "ml-fin"), p(user.id, "ml-fut"), p(other.id, "ml-fut")]);
+    const { prode } = await getMetricas(t.db, ahora);
+    expect(prode.participantes).toBe(1);
+    expect(prode.pronosticos).toBe(1);
+    expect(prode.participantesPorFase).toEqual({ octavos: 0, cuartos: 1, semifinal: 0, final: 0 });
+    expect(prode.partidos).toEqual({ abiertos: 1, cerrados: 0, conResultado: 0 });
+    expect(prode.automatizacion).toEqual({ automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0 });
+  });
+
   it("cuenta como abiertos solo los partidos que todavía admiten pronósticos", async () => {
     await seedApp(t.db);
     const ahora = AHORA.getTime();

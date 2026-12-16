@@ -6,10 +6,11 @@
 import { and, eq, inArray, isNotNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { matches, prodeGroupMembers, prodeMatches, prodePredictions } from "../../../drizzle/schema";
 import type { Database } from "../db";
+import { FASE_LIGA, FASES_ELIMINATORIA } from "./horario";
 import { puntosDelPartido, PUNTOS_EXACTO, SOURCE_MANUAL, type Lado } from "./reglas";
 
 export interface FiltroPuntos {
-  /** Fase (`matches.round`): octavos, cuartos, semifinal o final. */
+  /** Fase (`prode_matches.fase`). Sin fase, solo cuentan las de eliminatoria: los `liga` quedan afuera (docs/41 D2). */
   fase?: string;
   /** Solo los miembros del grupo; incluye en 0 a los que todavía no puntuaron. */
   grupoId?: string;
@@ -107,6 +108,16 @@ export const pasaEfectivo = (auto = true) => {
   ELSE NULL END`;
 };
 
+// Un partido puntúa (docs/40 R4): con fase de eliminatoria, con marcador a 90' y equipo que pasó; en un `liga`
+// (docs/41 D2) alcanza el marcador a 90' efectivo, sin equipo que pasó. Excluido da marcador NULL, así que no puntúa.
+export const puntuaSql = (auto = true) => {
+  const local = goles90Local(auto);
+  const visitante = goles90Visitante(auto);
+  return sql<number>`(CASE WHEN ${prodeMatches.fase} = ${FASE_LIGA}
+    THEN ${local} IS NOT NULL AND ${visitante} IS NOT NULL
+    ELSE ${pasaEfectivo(auto)} IS NOT NULL END)`;
+};
+
 /** Pasadas estas horas desde el inicio, un partido terminado sin resultado efectivo está en espera (docs/40 D5). */
 export const ESPERA_MS = 6 * 60 * 60_000;
 
@@ -117,7 +128,7 @@ export const enEsperaSql = (auto: boolean, ahora: number) => sql<number>`(
   AND ${matches.status} = 'finished'
   AND ${prodeMatches.excludedAt} IS NULL
   AND ${matches.dateTime} * 1000 < ${ahora - ESPERA_MS}
-  AND ${pasaEfectivo(auto)} IS NULL)`;
+  AND NOT ${puntuaSql(auto)})`;
 
 /**
  * Solo puntúa un partido del prode `finished` con ambos goles a 90' cargados y con equipo que pasó
@@ -135,9 +146,10 @@ export async function puntosPorUsuario(db: Database, filtro: FiltroPuntos = {}, 
     eq(matches.status, "finished"),
     isNotNull(local),
     isNotNull(visitante),
-    isNotNull(pasaReal),
+    sql`${puntuaSql(auto)}`,
   ];
-  if (filtro.fase !== undefined) condiciones.push(eq(prodeMatches.fase, filtro.fase));
+  // Sin fase pedida, el prode del piloto: solo los cruces de eliminatoria (docs/41 D2)
+  condiciones.push(filtro.fase !== undefined ? eq(prodeMatches.fase, filtro.fase) : inArray(prodeMatches.fase, [...FASES_ELIMINATORIA]));
   if (filtro.userId !== undefined) condiciones.push(eq(prodePredictions.userId, filtro.userId));
   const delGrupo =
     filtro.grupoId !== undefined
@@ -170,7 +182,8 @@ export async function puntosPorUsuario(db: Database, filtro: FiltroPuntos = {}, 
     const { marcador, extra, total } = puntosDelPartido(
       { local: f.homeGoals, visitante: f.awayGoals, pasa: pasaPronostico },
       { local: f.homeScore!, visitante: f.awayScore! },
-      f.pasaReal
+      // En un liga no hay extra por quién pasa, ni cuando el marcador a 90' tiene ganador
+      f.fase === FASE_LIGA ? null : f.pasaReal
     );
     return { userId: f.userId, matchId: f.matchId, fase: f.fase, puntos: total, marcador, extra, exacto: marcador === PUNTOS_EXACTO, acierto: marcador > 0 };
   });

@@ -327,3 +327,78 @@ describe("puntosPorUsuario con resultado automático (docs/40 D2)", () => {
     expect(await puntos()).toEqual([expect.objectContaining({ marcador: 3, extra: 1 })]);
   });
 });
+
+// docs/41 D2: un partido adoptado con fase 'liga' puntúa con el marcador a 90' sin esperar quién pasa
+describe("puntosPorUsuario con fase 'liga' (docs/41 D2)", () => {
+  const t = useTestDb();
+  relojFijo();
+
+  const partido = async (id: string, fase: string, goles: [number, number] | null, pasa: "home" | "away" | null = null) => {
+    await t.db.insert(matches).values({
+      id, externalId: `espn:${id}`, homeTeamId: "river", awayTeamId: "boca", leagueId: "test-league",
+      dateTime: AYER, status: "finished", round: "Regular Season", source: "espn", homeScore: 9, awayScore: 9,
+    });
+    await t.db.insert(prodeMatches).values({
+      matchId: id, fase, createdAt: AYER, pasa,
+      ...(goles ? { homeGoals90: goles[0], awayGoals90: goles[1] } : {}),
+    });
+  };
+  const pron = (userId: string, matchId: string, homeGoals: number, awayGoals: number) =>
+    ({ userId, matchId, homeGoals, awayGoals, createdAt: AYER, updatedAt: AYER });
+
+  beforeEach(async () => {
+    silenciarConsola(vi);
+    await seedApp(t.db);
+  });
+
+  it("un empate puntúa 3 (exacto) o 1 (empate no exacto) sin equipo que pasó", async () => {
+    await partido("l1", "liga", [1, 1]);
+    await t.db.insert(prodePredictions).values([pron("user-1", "l1", 1, 1), pron("user-2", "l1", 0, 0)]);
+    const r = await puntosPorUsuario(t.db, { fase: "liga" });
+    expect(r.partidos.find((p) => p.userId === "user-1")).toMatchObject({ puntos: 3, marcador: 3, extra: 0, exacto: true });
+    expect(r.partidos.find((p) => p.userId === "user-2")).toMatchObject({ puntos: 1, marcador: 1, extra: 0, exacto: false, acierto: true });
+  });
+
+  it("un ganador a 90' puntúa 3 o 1 sin el +1 de quién pasa", async () => {
+    await partido("l1", "liga", [2, 0]);
+    await t.db.insert(prodePredictions).values([pron("user-1", "l1", 2, 0), pron("user-2", "l1", 1, 0)]);
+    const r = await puntosPorUsuario(t.db, { fase: "liga" });
+    expect(r.partidos.find((p) => p.userId === "user-1")).toMatchObject({ puntos: 3, extra: 0 });
+    expect(r.partidos.find((p) => p.userId === "user-2")).toMatchObject({ puntos: 1, extra: 0 });
+    expect(r.usuarios.every((u) => u.pasa === 0)).toBe(true);
+  });
+
+  it("sin el resultado a 90' (en espera) no puntúa", async () => {
+    await partido("l1", "liga", null);
+    await t.db.insert(prodePredictions).values(pron("user-1", "l1", 1, 1));
+    expect((await puntosPorUsuario(t.db, { fase: "liga" })).partidos).toEqual([]);
+  });
+
+  it("un liga excluido no puntúa", async () => {
+    await partido("l1", "liga", [1, 1]);
+    await t.DB.prepare("UPDATE prode_matches SET excluded_at = 1 WHERE match_id = 'l1'").run();
+    await t.db.insert(prodePredictions).values(pron("user-1", "l1", 1, 1));
+    expect((await puntosPorUsuario(t.db, { fase: "liga" })).partidos).toEqual([]);
+  });
+
+  it("un cruce de eliminatoria empatado sin equipo que pasó sigue sin puntuar", async () => {
+    await partido("c1", "cuartos", [1, 1]);
+    await t.db.insert(prodePredictions).values(pron("user-1", "c1", 1, 1));
+    expect((await puntosPorUsuario(t.db)).partidos).toEqual([]);
+    await t.DB.prepare("UPDATE prode_matches SET pasa = 'home' WHERE match_id = 'c1'").run();
+    expect((await puntosPorUsuario(t.db)).partidos).toEqual([expect.objectContaining({ puntos: 3, marcador: 3, extra: 0 })]);
+  });
+
+  it("sin filtro de fase no cuenta los liga: ni en el total, ni por grupo, ni en mis-puntos", async () => {
+    await partido("l1", "liga", [1, 1]);
+    await partido("c1", "cuartos", [2, 0]);
+    await t.db.insert(prodePredictions).values([pron("user-1", "l1", 1, 1), pron("user-1", "c1", 2, 0)]);
+    await t.db.insert(prodeGroups).values({ id: "g1", name: "Amigos", inviteCode: "ABC123", ownerId: "user-1", createdAt: AHORA.getTime() });
+    await t.db.insert(prodeGroupMembers).values({ groupId: "g1", userId: "user-1", joinedAt: AHORA.getTime() });
+    for (const filtro of [{}, { grupoId: "g1" }, { userId: "user-1" }]) {
+      const r = await puntosPorUsuario(t.db, filtro);
+      expect(r.partidos.map((p) => p.matchId)).toEqual(["c1"]);
+      expect(r.usuarios).toEqual([{ userId: "user-1", puntos: 4, exactos: 1, aciertos: 1, pasa: 1 }]);
+    }
+  });
+});
