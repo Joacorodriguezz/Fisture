@@ -30,6 +30,7 @@ describe("getMetricas", () => {
       eventosEnCalendarios: 0,
       equiposSeguidos: 0,
       calendariosSinAcceso: 0,
+      calendariosNoConectados: 0,
       prode: PRODE_CERO,
     });
   });
@@ -44,20 +45,23 @@ describe("getMetricas", () => {
       { userId: "viejo", teamId: "river" },
     ]);
     await t.db.update(users).set({ calendarAuthStatus: "reauth_required" }).where(eq(users.id, "viejo"));
+    // Entró con el login liviano y nunca conectó el calendario (docs/41 D6): aparte de los que perdieron el acceso
+    await t.db.insert(users).values({ id: "liviano", provider: "google", providerId: "p-liviano", email: "liviano@example.test", calendarAuthStatus: "not_connected" });
     await t.db.insert(calendarSyncs).values([
       { userId: user.id, matchId: "superclasico", provider: "google", status: "synced" },
       { userId: "viejo", matchId: "superclasico", provider: "google", status: "detached" },
     ]);
 
     expect(await getMetricas(t.db, Date.now() + 60_000)).toEqual({
-      usuarios: 3,
-      registrosUltimos7Dias: 2,
-      registrosUltimos30Dias: 2,
+      usuarios: 4,
+      registrosUltimos7Dias: 3,
+      registrosUltimos30Dias: 3,
       usuariosConEquipos: 2,
       usuariosConPartidos: 1,
       eventosEnCalendarios: 1,
       equiposSeguidos: 3,
       calendariosSinAcceso: 1,
+      calendariosNoConectados: 1,
       prode: PRODE_CERO,
     });
   });

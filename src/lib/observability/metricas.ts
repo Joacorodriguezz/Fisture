@@ -24,6 +24,8 @@ export interface Metricas {
   equiposSeguidos: number;
   // Usuarios cuyo calendario perdió acceso y esperan volver a iniciar sesión (docs/17 B4)
   calendariosSinAcceso: number;
+  // Usuarios que entraron con el login liviano y todavía no conectaron el calendario (docs/41 D6)
+  calendariosNoConectados: number;
   // Piloto del prode (docs/37, docs/38): agregados sin ids, nombres ni códigos de grupo
   prode: MetricasProde;
 }
@@ -158,7 +160,8 @@ export async function getMetricas(db: Database, ahora = Date.now(), resultadoAut
       (SELECT COUNT(DISTINCT user_id) FROM calendar_syncs WHERE status = 'synced') AS usuariosConPartidos,
       (SELECT COUNT(*) FROM calendar_syncs WHERE status = 'synced') AS eventosEnCalendarios,
       (SELECT COUNT(*) FROM user_teams) AS equiposSeguidos,
-      (SELECT COUNT(*) FROM users WHERE calendar_auth_status = 'reauth_required') AS calendariosSinAcceso
+      (SELECT COUNT(*) FROM users WHERE calendar_auth_status = 'reauth_required') AS calendariosSinAcceso,
+      (SELECT COUNT(*) FROM users WHERE calendar_auth_status = 'not_connected') AS calendariosNoConectados
   `);
   return {
     usuarios: Number(fila.usuarios),
@@ -169,6 +172,7 @@ export async function getMetricas(db: Database, ahora = Date.now(), resultadoAut
     eventosEnCalendarios: Number(fila.eventosEnCalendarios),
     equiposSeguidos: Number(fila.equiposSeguidos),
     calendariosSinAcceso: Number(fila.calendariosSinAcceso),
+    calendariosNoConectados: Number(fila.calendariosNoConectados),
     prode,
   };
 }
