@@ -16,6 +16,9 @@ export interface FiltroPuntos {
   grupoId?: string;
   /** Solo ese usuario; aparece en 0 si todavía no puntuó. */
   userId?: string;
+  /** Solo partidos que empezaron en [desde, hasta) (ms epoch; hasta exclusivo). */
+  desde?: number;
+  hasta?: number;
 }
 
 /**
@@ -124,6 +127,20 @@ export const puntuaSql = (auto = true) => {
     ELSE ${pasaEfectivo(auto)} IS NOT NULL END)`;
 };
 
+// Qué partidos del prode cuentan en un grupo (docs/41 D3 y §5.2). Con competencias en el grupo: los del prode
+// (liga o eliminatoria) de esas competencias que empezaron desde start_at (NULL = sin límite). Sin competencias
+// (el piloto): solo los cruces curados de eliminatoria, como siempre. matches.date_time está en segundos.
+export const cuentaEnGrupoSql = (grupoId: string) => {
+  const eliminatoria = sql.join(FASES_ELIMINATORIA.map((f) => sql`${f}`), sql`, `);
+  const ligasDelGrupo = sql`SELECT league_id FROM prode_group_leagues WHERE group_id = ${grupoId}`;
+  const startAt = sql`(SELECT start_at FROM prode_groups WHERE id = ${grupoId})`;
+  return sql<number>`(CASE WHEN EXISTS (${ligasDelGrupo})
+    THEN (${prodeMatches.fase} = ${FASE_LIGA} OR ${prodeMatches.fase} IN (${eliminatoria}))
+      AND ${matches.leagueId} IN (${ligasDelGrupo})
+      AND (${startAt} IS NULL OR ${matches.dateTime} * 1000 >= ${startAt})
+    ELSE ${prodeMatches.fase} IN (${eliminatoria}) END)`;
+};
+
 /** Pasadas estas horas desde el inicio, un partido terminado sin resultado efectivo está en espera (docs/40 D5). */
 export const ESPERA_MS = 6 * 60 * 60_000;
 
@@ -154,8 +171,13 @@ export async function puntosPorUsuario(db: Database, filtro: FiltroPuntos = {}, 
     isNotNull(visitante),
     sql`${puntuaSql(auto)}`,
   ];
-  // Sin fase pedida, el prode del piloto: solo los cruces de eliminatoria (docs/41 D2)
-  condiciones.push(filtro.fase !== undefined ? eq(prodeMatches.fase, filtro.fase) : inArray(prodeMatches.fase, [...FASES_ELIMINATORIA]));
+  // Sin fase pedida, el prode del piloto: solo los cruces de eliminatoria (docs/41 D2). Con grupo, lo que cuenta
+  // en ese grupo (D3): sus competencias si las tiene, y si no, el piloto
+  if (filtro.fase !== undefined) condiciones.push(eq(prodeMatches.fase, filtro.fase));
+  if (filtro.grupoId !== undefined) condiciones.push(sql`${cuentaEnGrupoSql(filtro.grupoId)}`);
+  else if (filtro.fase === undefined) condiciones.push(inArray(prodeMatches.fase, [...FASES_ELIMINATORIA]));
+  if (filtro.desde !== undefined) condiciones.push(sql`${matches.dateTime} * 1000 >= ${filtro.desde}`);
+  if (filtro.hasta !== undefined) condiciones.push(sql`${matches.dateTime} * 1000 < ${filtro.hasta}`);
   if (filtro.userId !== undefined) condiciones.push(eq(prodePredictions.userId, filtro.userId));
   const delGrupo =
     filtro.grupoId !== undefined
