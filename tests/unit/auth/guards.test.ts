@@ -56,6 +56,12 @@ describe("safeNext", () => {
     expect(safeNext("/equipos/12")).toBe("/equipos/12");
   });
 
+  it("conserva el ancla (#pronostico, docs/41 D8): el destino sigue siendo interno", () => {
+    expect(safeNext("/partidos/m1#pronostico")).toBe("/partidos/m1#pronostico");
+    expect(safeNext("/hoy?solo=mios#x")).toBe("/hoy?solo=mios#x");
+    expect(safeNext("/login#x")).toBeNull();
+  });
+
   it("rechaza vacíos y rutas no relativas", () => {
     expect(safeNext(null)).toBeNull();
     expect(safeNext(undefined)).toBeNull();
