@@ -23,6 +23,11 @@ export const POST: APIRoute = withApi(async ({ request, locals }) => {
     return json({ error: "Invitación inválida" }, 404);
   }
 
+  if (grupo === "lleno") {
+    locals.logger?.warn("prode_grupo_lleno");
+    return json({ error: "grupo_lleno" }, 409);
+  }
+
   locals.logger?.info("prode_grupo_unido");
   return json(grupo);
 }, { rateLimit: ["prode_unirse_ip", "prode_unirse"] });
