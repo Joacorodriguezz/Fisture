@@ -39,6 +39,38 @@ export function oidCoincide(oid: string, graphId: string): boolean {
   return normalizado.replace(/-/g, "") === esperado;
 }
 
+// ---------- Calendario (docs/41 D6) ----------
+
+// Login liviano: "off" vuelve al login que pide el calendario. Cualquier otro valor (o ausente) es liviano
+export const loginLiviano = (env: { LOGIN_LIVIANO?: string }): boolean => env.LOGIN_LIVIANO !== "off";
+
+// Lo que Arctic expone de la respuesta de tokens (OAuth2Tokens): el campo `scope` puede no venir
+export interface RespuestaConScopes {
+  hasScopes(): boolean;
+  scopes(): string[];
+}
+
+const SCOPES_CALENDARIO: Record<Proveedor, readonly string[]> = {
+  // calendar.events es el que se pide; el calendario completo lo incluye
+  google: ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar"],
+  microsoft: ["calendars.readwrite"],
+};
+
+// ¿Este login otorgó permiso para escribir en el calendario? Sin `scope` en la respuesta no se asume que sí:
+// quien llama no debe tocar los tokens de calendario guardados.
+export function otorgaCalendario(provider: Proveedor, respuesta: RespuestaConScopes): boolean {
+  let otorgados: string[];
+  try {
+    if (!respuesta.hasScopes()) return false;
+    otorgados = respuesta.scopes();
+  } catch {
+    return false;
+  }
+  // Microsoft a veces antepone el recurso (https://graph.microsoft.com/Calendars.ReadWrite) y no distingue mayúsculas
+  const normalizados = otorgados.map((s) => (provider === "microsoft" ? s.slice(s.lastIndexOf("/") + 1) : s).toLowerCase());
+  return SCOPES_CALENDARIO[provider].some((s) => normalizados.includes(s.toLowerCase()));
+}
+
 export type DecisionVinculo = "login" | "crear" | "vincular" | "conflicto";
 
 // D3.1: se une sola únicamente si ambos lados están verificados por su proveedor Y el auto-vínculo está
@@ -61,6 +93,9 @@ export interface TokensProveedor {
   refreshToken: string | null; // null si el proveedor no lo reenvió: se conserva el anterior (D10)
   tokenExpiresAt: number | null;
 }
+
+// Sin permiso de calendario no se guarda ningún token: no sirven para el calendario y no hay por qué retenerlos
+export const SIN_TOKENS: TokensProveedor = { accessToken: null, refreshToken: null, tokenExpiresAt: null };
 
 export interface PerfilIdentidad {
   provider: Proveedor;
@@ -123,7 +158,15 @@ async function filaIdentidad(env: Env, id: string, userId: string, perfil: Perfi
 }
 
 // Alta de una cuenta nueva: usuario + identidad principal (id = users.id) en un solo batch (una transacción)
-export async function crearUsuarioConIdentidad(env: Env, db: Database, perfil: PerfilIdentidad, tokens: TokensProveedor): Promise<string> {
+// `calendario` false (login liviano): el usuario nace sin calendario conectado (not_connected) y sin tokens
+export async function crearUsuarioConIdentidad(
+  env: Env,
+  db: Database,
+  perfil: PerfilIdentidad,
+  tokensRecibidos: TokensProveedor,
+  { calendario = true }: { calendario?: boolean } = {}
+): Promise<string> {
+  const tokens = calendario ? tokensRecibidos : SIN_TOKENS;
   const userId = crypto.randomUUID();
   const filaUsuario = await cargaTokens(env, userId, tokens);
   const identidad = await filaIdentidad(env, userId, userId, perfil, tokens);
@@ -136,6 +179,7 @@ export async function crearUsuarioConIdentidad(env: Env, db: Database, perfil: P
       image: perfil.image,
       provider: perfil.provider,
       providerId: perfil.providerId,
+      ...(calendario ? {} : { calendarAuthStatus: "not_connected" }),
       ...filaUsuario,
     }),
     db.insert(oauthIdentities).values(identidad),
@@ -144,28 +188,61 @@ export async function crearUsuarioConIdentidad(env: Env, db: Database, perfil: P
 }
 
 // Asocia una identidad nueva a una cuenta existente. No toca users.* (ni provider ni tokens): V-15
-export async function agregarIdentidad(env: Env, db: Database, userId: string, perfil: PerfilIdentidad, tokens: TokensProveedor, id: string = crypto.randomUUID()): Promise<void> {
-  await db.insert(oauthIdentities).values(await filaIdentidad(env, id, userId, perfil, tokens));
+export async function agregarIdentidad(
+  env: Env,
+  db: Database,
+  userId: string,
+  perfil: PerfilIdentidad,
+  tokens: TokensProveedor,
+  id: string = crypto.randomUUID(),
+  { calendario = true }: { calendario?: boolean } = {}
+): Promise<void> {
+  await db.insert(oauthIdentities).values(await filaIdentidad(env, id, userId, perfil, calendario ? tokens : SIN_TOKENS));
 }
 
 // Identidad de un usuario anterior a la migración: la principal usa id = users.id (docs/18 §3.1)
-export async function crearIdentidadLegada(env: Env, db: Database, usuario: User, perfil: PerfilIdentidad, tokens: TokensProveedor): Promise<OAuthIdentity> {
+export async function crearIdentidadLegada(
+  env: Env,
+  db: Database,
+  usuario: User,
+  perfil: PerfilIdentidad,
+  tokens: TokensProveedor,
+  { calendario = true }: { calendario?: boolean } = {}
+): Promise<OAuthIdentity> {
   const idLibre = !(await db.query.oauthIdentities.findFirst({ where: eq(oauthIdentities.id, usuario.id) }));
   const id = idLibre ? usuario.id : crypto.randomUUID();
   // El refresh anterior viene de users.* (AAD de esa fila): se descifra y se re-cifra para la identidad
   const anterior = tokens.refreshToken ?? (await leerTokenOpcional(env, usuario.refreshToken, usuario.id, "refresh_token"));
-  await agregarIdentidad(env, db, usuario.id, perfil, { ...tokens, refreshToken: anterior }, id);
+  // Sin permiso de calendario en este login, los tokens de la identidad son los que ya tenía el usuario en users.*
+  // (si no, el access token sin calendario taparía los buenos: getValidAccessToken lee primero la identidad)
+  const heredados: TokensProveedor = {
+    accessToken: await leerTokenOpcional(env, usuario.accessToken, usuario.id, "access_token"),
+    refreshToken: await leerTokenOpcional(env, usuario.refreshToken, usuario.id, "refresh_token"),
+    tokenExpiresAt: usuario.tokenExpiresAt ?? null,
+  };
+  await agregarIdentidad(env, db, usuario.id, perfil, calendario ? { ...tokens, refreshToken: anterior } : heredados, id);
   return (await buscarIdentidad(db, perfil.provider, perfil.providerId))!;
 }
 
 // Reingreso: actualiza SOLO lo de esa identidad (tokens, email informativo, verificación). Si es la del
 // proveedor activo, además escribe users.* (doble escritura de D6) y el nombre y la imagen de la cuenta.
-export async function registrarLogin(env: Env, db: Database, identidad: OAuthIdentity, usuario: User, perfil: PerfilIdentidad, tokens: TokensProveedor): Promise<void> {
-  const refreshDeIdentidad = await leerTokenOpcional(env, identidad.refreshToken, identidad.id, "refresh_token");
+//
+// `calendario` false (login liviano, el proveedor no otorgó el calendario): no se tocan los tokens de calendario
+// (identidad ni users.*) ni calendar_auth_status ni calendar_reconciled_at. Solo perfil y último ingreso.
+export async function registrarLogin(
+  env: Env,
+  db: Database,
+  identidad: OAuthIdentity,
+  usuario: User,
+  perfil: PerfilIdentidad,
+  tokens: TokensProveedor,
+  { calendario = true }: { calendario?: boolean } = {}
+): Promise<void> {
+  const refreshDeIdentidad = calendario ? await leerTokenOpcional(env, identidad.refreshToken, identidad.id, "refresh_token") : null;
   const actualizarIdentidad = db
     .update(oauthIdentities)
     .set({
-      ...(await cargaTokens(env, identidad.id, tokens, refreshDeIdentidad)),
+      ...(calendario ? await cargaTokens(env, identidad.id, tokens, refreshDeIdentidad) : {}),
       tenantId: perfil.tenantId ?? identidad.tenantId,
       email: perfil.email || identidad.email,
       emailVerified: perfil.emailVerified,
@@ -179,11 +256,15 @@ export async function registrarLogin(env: Env, db: Database, identidad: OAuthIde
   const actualizarUsuario = db
     .update(users)
     .set({
-      ...(await cargaTokens(env, usuario.id, tokens, (await leerTokenOpcional(env, usuario.refreshToken, usuario.id, "refresh_token")) ?? refreshDeIdentidad)),
-      // (Release B: si el legado de users no se lee, el refresh de la identidad —mismo proveedor— evita dejarlo en NULL)
-      // Tokens nuevos del calendario activo: vuelve a tener acceso y reentra primero en la cola del sync (docs/17 B4)
-      calendarAuthStatus: "ok",
-      calendarReconciledAt: null,
+      ...(calendario
+        ? {
+            ...(await cargaTokens(env, usuario.id, tokens, (await leerTokenOpcional(env, usuario.refreshToken, usuario.id, "refresh_token")) ?? refreshDeIdentidad)),
+            // (Release B: si el legado de users no se lee, el refresh de la identidad —mismo proveedor— evita dejarlo en NULL)
+            // Tokens nuevos del calendario activo: vuelve a tener acceso y reentra primero en la cola del sync (docs/17 B4)
+            calendarAuthStatus: "ok",
+            calendarReconciledAt: null,
+          }
+        : {}),
       ...(perfil.name ? { name: perfil.name } : {}),
       ...(perfil.image ? { image: perfil.image } : {}),
     })

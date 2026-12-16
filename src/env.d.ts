@@ -48,6 +48,8 @@ interface Env {
   PRODE_RESULTADO_AUTO?: string;
   // "off" apaga el prode entre amigos (docs/41 D12): no se adoptan partidos y /prode muestra solo los cruces curados. Ausente = prendido
   PRODE_AMIGOS?: string;
+  // "off" vuelve al login que pide los scopes de calendario (docs/41 D6). Ausente = login liviano (sin calendario)
+  LOGIN_LIVIANO?: string;
 }
 
 // Lo define astro.config.mjs (vite.define); puede faltar en Vitest o en astro dev

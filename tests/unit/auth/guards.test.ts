@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentTypeValido, decidirAcceso, esMismoOrigen, loginHref, safeNext } from "../../../src/lib/auth/guards";
+import { conectarCalendarioHref, contentTypeValido, decidirAcceso, esMismoOrigen, loginHref, safeNext } from "../../../src/lib/auth/guards";
 
 describe("decidirAcceso: navegación sin sesión", () => {
   const paginasPublicas = [
@@ -219,5 +219,22 @@ describe("loginHref", () => {
     expect(loginHref()).toBe("/login");
     expect(loginHref("//evil.com")).toBe("/login");
     expect(loginHref("/login")).toBe("/login");
+  });
+});
+
+describe("conectarCalendarioHref (docs/41 D6)", () => {
+  it("lleva al inicio del flujo con el proveedor y la página a la que volver, con el ancla", () => {
+    expect(conectarCalendarioHref("google", "/partidos/p1#pronostico")).toBe("/api/auth/calendario/google?next=" + encodeURIComponent("/partidos/p1#pronostico"));
+    expect(conectarCalendarioHref("microsoft", "/equipos/river")).toBe("/api/auth/calendario/microsoft?next=" + encodeURIComponent("/equipos/river"));
+  });
+
+  it("sin destino seguro no manda next", () => {
+    expect(conectarCalendarioHref("google")).toBe("/api/auth/calendario/google");
+    expect(conectarCalendarioHref("google", "//evil.com")).toBe("/api/auth/calendario/google");
+    expect(conectarCalendarioHref("google", "/api/admin")).toBe("/api/auth/calendario/google");
+  });
+
+  it("un proveedor desconocido cae en Google y nunca se refleja en la ruta", () => {
+    expect(conectarCalendarioHref("../../evil")).toBe("/api/auth/calendario/google");
   });
 });
