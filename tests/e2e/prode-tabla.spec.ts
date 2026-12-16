@@ -30,7 +30,8 @@ test("prode: la tabla de la semana ordena el grupo, muestra los pronósticos del
   const filas = tabla.locator("tbody tr");
   await expect(filas).toHaveCount(2);
   await expect(filas.nth(0)).toContainText(`Tabla ${id} (vos)`);
-  await expect(filas.nth(0)).toContainText(/^1\s/);
+  // Celdas de datos: posición, puntos, exactos y aciertos (el nombre es el encabezado de la fila)
+  await expect(filas.nth(0).getByRole("cell").nth(0)).toHaveText("1");
   await expect(filas.nth(0).getByRole("cell").nth(1)).toHaveText("3");
   await expect(filas.nth(1)).toContainText(`Amigo ${id}`);
   await expect(filas.nth(1).getByRole("cell").nth(1)).toHaveText("1");
