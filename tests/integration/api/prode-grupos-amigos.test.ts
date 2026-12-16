@@ -23,7 +23,15 @@ describe("API de grupos del prode entre amigos", () => {
   const crearCon = (body: unknown, user = fixtures.user) => callApi(crear, t.DB, { user, method: "POST", body });
   const detalleDe = async (id: string, user = fixtures.user) => (await (await callApi(detalle, t.DB, { user, params: { id } })).json()) as Record<string, any>;
   const editarCon = (id: string, body: unknown, user = fixtures.user) => callApi(editar, t.DB, { user, method: "PATCH", params: { id }, body });
-  const quitarN = (id: string, n: string, user = fixtures.user, query = "") => callApi(quitar, t.DB, { user, method: "DELETE", params: { id, n }, path: `/api/prode/grupos/${id}/integrantes/${n}${query}` });
+  // Sin query, manda el nombre que quien llama ve en esa posición (como la UI); fuera de rango, uno cualquiera
+  const quitarN = async (id: string, n: string, user = fixtures.user, query?: string) => {
+    if (query === undefined) {
+      const res = await callApi(detalle, t.DB, { user, params: { id } });
+      const lista = res.ok ? (((await res.json()) as any).integrantes as { nombre: string }[]) : [];
+      query = `?nombre=${encodeURIComponent(lista[Number(n)]?.nombre ?? "Nadie")}`;
+    }
+    return callApi(quitar, t.DB, { user, method: "DELETE", params: { id, n }, path: `/api/prode/grupos/${id}/integrantes/${n}${query}` });
+  };
 
   async function grupoConDos() {
     const g = (await (await crearCon({ nombre: "Amigos" })).json()) as { id: string; inviteCode: string };
@@ -169,6 +177,13 @@ describe("API de grupos del prode entre amigos", () => {
       expect(await res.json()).toEqual({ error: "integrante_cambio" });
       expect((await detalleDe(g.id)).integrantes).toHaveLength(2);
       expect((await quitarN(g.id, "1", fixtures.user, "?nombre=Participante")).status).toBe(200);
+    });
+    it("sin el nombre esperado: 400 falta_nombre y no borra", async () => {
+      const g = await grupoConDos();
+      const res = await quitarN(g.id, "1", fixtures.user, "");
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "falta_nombre" });
+      expect((await detalleDe(g.id)).integrantes).toHaveLength(2);
     });
     it("posición inválida, fuera de rango, grupo ajeno o inexistente: 404; sin sesión: 401", async () => {
       const g = await grupoConDos();

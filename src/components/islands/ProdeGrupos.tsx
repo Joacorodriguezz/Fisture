@@ -174,7 +174,7 @@ function Lista() {
           type="text"
           value={premio}
           disabled={!hidratado}
-          maxLength={120}
+          maxLength={80}
           autoComplete="off"
           aria-describedby="grupo-premio-ayuda"
           onChange={(e) => setPremio(e.target.value)}
@@ -310,6 +310,11 @@ function Detalle({ id }: { id: string }) {
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (ocupado) return;
+    // Sin competencias elegidas el servidor conserva las que había: avisar en vez de decir "guardado"
+    if (elegidas.length === 0 && (grupo?.ligas.length ?? 0) > 0) {
+      setMensaje({ tipo: "error", texto: "Elegí al menos una competencia." });
+      return;
+    }
     const r = await patch({ nombre, premio: premio.trim() ? premio : null, ...(elegidas.length > 0 ? { ligas: elegidas } : {}) });
     if (r) {
       setMensaje({ tipo: "ok", texto: "Cambios guardados." });
@@ -341,6 +346,8 @@ function Detalle({ id }: { id: string }) {
         }
         await cargar();
         setMensaje({ tipo: "ok", texto: `${nombreIntegrante} ya no está en el grupo.` });
+        // El botón confirmado desaparece de la lista: el foco vuelve a "Editar grupo"
+        setTimeout(() => botonEditar.current?.focus(), 0);
         return;
       }
       setMensaje({ tipo: "error", texto: mensajeDeError(res.status, data.error, "grupo") });
@@ -404,7 +411,7 @@ function Detalle({ id }: { id: string }) {
           <label htmlFor="editar-nombre" style={rotulo}>Nombre</label>
           <input id="editar-nombre" ref={campoNombre} type="text" value={nombre} maxLength={80} autoComplete="off" onChange={(e) => setNombre(e.target.value)} style={{ ...campo, width: "100%", boxSizing: "border-box" }} />
           <label htmlFor="editar-premio" style={rotulo}>Premio (opcional)</label>
-          <input id="editar-premio" type="text" value={premio} maxLength={120} autoComplete="off" onChange={(e) => setPremio(e.target.value)} style={{ ...campo, width: "100%", boxSizing: "border-box" }} />
+          <input id="editar-premio" type="text" value={premio} maxLength={80} autoComplete="off" onChange={(e) => setPremio(e.target.value)} style={{ ...campo, width: "100%", boxSizing: "border-box" }} />
           {opciones ? (
             <>
               <SelectorLigas prefijo="editar" ligas={opciones.ligas} elegidas={elegidas} sugeridas={[]} onChange={setElegidas} />

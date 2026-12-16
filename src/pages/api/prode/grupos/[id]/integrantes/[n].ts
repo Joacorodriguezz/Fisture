@@ -19,7 +19,9 @@ export const DELETE: APIRoute = withApi(async ({ params, request, locals }) => {
 
   const n = params.n && /^\d{1,4}$/.test(params.n) ? Number(params.n) : null;
   if (!params.id || n === null) return json({ error: "Not found" }, 404);
-  const nombre = new URL(request.url).searchParams.get("nombre") ?? undefined;
+  // Obligatorio: sin él, un corrimiento de la lista podría sacar a otra persona
+  const nombre = new URL(request.url).searchParams.get("nombre");
+  if (!nombre) return json({ error: "falta_nombre" }, 400);
 
   const db = createDb(locals.runtime.env.DB);
   const r = await quitarIntegrante(db, user.id, params.id, n, nombre);
