@@ -4,6 +4,7 @@ import { getMatchesForTeams } from "../../../lib/db/queries";
 import { matches, teams, leagues, userTeams } from "../../../../drizzle/schema";
 import { eq, and, gte, or } from "drizzle-orm";
 import { generateICS, type CalendarEvent } from "../../../lib/calendar/ics";
+import { lineaPronostico } from "../../../lib/calendar/enlace-pronostico";
 import { matchToIcsEvent } from "../../../lib/calendar/ics-match";
 import { getPreferences, reminderMinutes } from "../../../lib/db/preferences";
 import { withApi } from "../../../lib/observability/with-api";
@@ -48,7 +49,7 @@ export const GET: APIRoute = withApi(async ({ url, locals }) => {
       return new Response("Away team not found", { status: 404 });
     }
 
-    events.push(matchToIcsEvent(match, homeTeam.name, awayTeam.name, league.name));
+    events.push(matchToIcsEvent(match, homeTeam.name, awayTeam.name, league.name, lineaPronostico(locals.runtime.env, match.id)));
   } else if (teamId) {
     // Descargar todos los partidos de un equipo
     const teamMatches = await db
@@ -74,7 +75,7 @@ export const GET: APIRoute = withApi(async ({ url, locals }) => {
 
       if (!awayTeam) continue;
 
-      events.push(matchToIcsEvent(match, homeTeam.name, awayTeam.name, league.name));
+      events.push(matchToIcsEvent(match, homeTeam.name, awayTeam.name, league.name, lineaPronostico(locals.runtime.env, match.id)));
     }
   } else if (all) {
     // Descargar todos los partidos de equipos favoritos
@@ -94,7 +95,7 @@ export const GET: APIRoute = withApi(async ({ url, locals }) => {
     );
 
     for (const { match, homeTeam, awayTeam, league } of allMatches) {
-      events.push(matchToIcsEvent(match, homeTeam.name, awayTeam.name, league.name));
+      events.push(matchToIcsEvent(match, homeTeam.name, awayTeam.name, league.name, lineaPronostico(locals.runtime.env, match.id)));
     }
   } else {
     return new Response("matchId, teamId, or all=true required", { status: 400 });

@@ -30,7 +30,8 @@ export type MatchDetail = NonNullable<Awaited<ReturnType<typeof getMatchDetail>>
 
 export interface CalendarClient {
   // Idempotente por (usuario, partido): si el evento ya existe lo adopta y lo deja al día
-  create(token: string, match: MatchDetail, prefs: Preferences, ctx: { userId: string }): Promise<string>;
+  // `pronostico`: línea "Pronosticá: ..." que se suma a la descripción del evento nuevo (docs/41 D8)
+  create(token: string, match: MatchDetail, prefs: Preferences, ctx: { userId: string; pronostico?: string }): Promise<string>;
   update(token: string, eventId: string, match: MatchDetail, prefs: Preferences): Promise<void>;
   remove(token: string, eventId: string): Promise<void>;
   // Eventos ajenos que se superponen con el partido
@@ -44,7 +45,7 @@ function rangoDelPartido(match: MatchDetail): [Date, Date] {
   return [inicio, new Date(inicio.getTime() + DURACION_PARTIDO_MS)];
 }
 
-function googleEvent(m: MatchDetail, prefs: Preferences) {
+function googleEvent(m: MatchDetail, prefs: Preferences, pronostico?: string) {
   return formatMatchForGoogle(
     m.homeTeam.name,
     m.awayTeam.name,
@@ -52,11 +53,12 @@ function googleEvent(m: MatchDetail, prefs: Preferences) {
     new Date(m.match.dateTime),
     m.match.venue,
     reminderMinutes(prefs),
-    eventState(m.match.status)
+    eventState(m.match.status),
+    pronostico
   );
 }
 
-function microsoftEvent(m: MatchDetail, prefs: Preferences) {
+function microsoftEvent(m: MatchDetail, prefs: Preferences, pronostico?: string) {
   return formatMatchForMicrosoft(
     m.homeTeam.name,
     m.awayTeam.name,
@@ -64,14 +66,15 @@ function microsoftEvent(m: MatchDetail, prefs: Preferences) {
     new Date(m.match.dateTime),
     m.match.venue,
     reminderMinutes(prefs),
-    eventState(m.match.status)
+    eventState(m.match.status),
+    pronostico
   );
 }
 
 const googleClient: CalendarClient = {
-  async create(token, m, prefs, { userId }) {
+  async create(token, m, prefs, { userId, pronostico }) {
     const eventId = await fistureEventId(userId, m.match.id);
-    const event = googleEvent(m, prefs);
+    const event = googleEvent(m, prefs, pronostico);
     try {
       await createGoogleCalendarEvent(token, {
         ...event,
@@ -100,8 +103,8 @@ const googleClient: CalendarClient = {
 };
 
 const microsoftClient: CalendarClient = {
-  async create(token, m, prefs, { userId }) {
-    const event = microsoftEvent(m, prefs);
+  async create(token, m, prefs, { userId, pronostico }) {
+    const event = microsoftEvent(m, prefs, pronostico);
 
     // Graph no admite ids propios: se busca un evento nuestro etiquetado con el partido
     const existente = await findMicrosoftEventByMatch(token, m.match.id);

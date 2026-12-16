@@ -9,6 +9,7 @@ import type { Database } from "../db";
 import { mensajeDeError, rootLogger } from "../observability/logger";
 import { getMatchDetail } from "../db/queries";
 import { getPreferences } from "../db/preferences";
+import { lineaPronostico } from "./enlace-pronostico";
 import { getClient, type CalendarClient, type MatchDetail } from "./clients";
 import { CalendarApiError, classifyCalendarError, type CalendarErrorClass } from "./errors";
 import { eventState, type OverlapItem } from "./event-state";
@@ -197,6 +198,8 @@ export async function syncMatches(
       }
 
       const token = await obtenerToken();
+      // Solo los eventos que se crean la llevan: la descripción es del usuario desde entonces (docs/41 D8)
+      const pronostico = lineaPronostico(env, matchId);
 
       let externalEventId: string;
       if (existing?.externalEventId) {
@@ -218,10 +221,10 @@ export async function syncMatches(
             results.push({ matchId, success: true });
             continue;
           }
-          externalEventId = await client.create(token, match, prefs, { userId: user.id });
+          externalEventId = await client.create(token, match, prefs, { userId: user.id, pronostico });
         }
       } else {
-        externalEventId = await client.create(token, match, prefs, { userId: user.id });
+        externalEventId = await client.create(token, match, prefs, { userId: user.id, pronostico });
       }
 
       await saveState(db, user.id, user.provider, matchId, {
