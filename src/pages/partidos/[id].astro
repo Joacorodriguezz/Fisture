@@ -5,10 +5,13 @@ import Titular from "../../components/tribuna/Titular.astro";
 import Escudo from "../../components/tribuna/Escudo.astro";
 import Recuadro from "../../components/tribuna/Recuadro.astro";
 import SincronizarPartido from "../../components/islands/SincronizarPartido";
+import ProdePartido from "../../components/islands/ProdePartido";
+import { loginHref } from "../../lib/auth/guards";
 import { createDb } from "../../lib/db";
 import { getMatchDetail, getSyncStates } from "../../lib/db/queries";
 import { getPreferences } from "../../lib/db/preferences";
 import { diaISO, fechaCorta, fechaLarga, hora, horaConDia, horaFin, horaPorPais, listaConY, providerLabel } from "../../lib/format";
+import { prodeAmigosHabilitado } from "../../lib/prode/puntos";
 import { jsonLdMigas, jsonLdPartido, rutaPublica } from "../../lib/seo";
 import { descripcionPartido, marcadorPartido, respuestaPartido, textoResultado } from "../../lib/seo-partido";
 
@@ -55,6 +58,10 @@ const horasPorPais = match.status === "cancelled" || match.status === "postponed
 const puedeCambiar = match.status !== "finished" && match.status !== "cancelled";
 
 const appUrl = Astro.locals.runtime.env.PUBLIC_APP_URL;
+// Pronóstico del prode (docs/41 D8): esta sección es igual para todos (la página anónima va a la Cache API, docs/35);
+// la isla pide en el navegador lo que depende del usuario. Con PRODE_AMIGOS=off no se renderiza.
+const prodeAmigos = prodeAmigosHabilitado(Astro.locals.runtime.env);
+const loginPronostico = loginHref(`${rutaPublica("partidos", match.id)}#pronostico`);
 const descripcion = descripcionPartido(detalle);
 const jsonLd = [
   jsonLdPartido(appUrl, { match, homeTeam, awayTeam, league }),
@@ -101,6 +108,11 @@ const jsonLd = [
             {user && <div><b>Avisos:</b> {avisosTxt}</div>}
           </div>
         </Recuadro>
+        {prodeAmigos && (
+          <section id="pronostico" aria-labelledby="pronostico-titulo" style="scroll-margin-top:16px">
+            <ProdePartido client:visible matchId={match.id} local={homeTeam.name} visitante={awayTeam.name} login={loginPronostico} />
+          </section>
+        )}
         {horasPorPais.length > 0 && (
           <section aria-labelledby="hora-por-pais" style="display:flex;flex-direction:column;gap:8px">
             <h2 id="hora-por-pais" style="margin:0;font:400 26px/1.1 var(--font-titular)">Hora en cada país</h2>

@@ -103,9 +103,16 @@ try {
     sql.push(`INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, status, home_score, away_score, round, source) VALUES ('${mid}', 'prode:${mid}', 'prode-a', 'prode-b', 'prode-liga', ${fecha}, '${status}', ${gl}, ${gv}, 'cuartos', 'manual');`);
     sql.push(`INSERT INTO prode_matches (match_id, fase, created_at) VALUES ('${mid}', 'cuartos', ${now});`);
   }
+  // Pronóstico en la página del partido (docs/41 D8): competencia destacada pero inactiva (no sale en las listas) con un
+  // partido de ESPN futuro que se puede adoptar al pronosticarlo. Lo comparten los usuarios del escenario `prode-partido`.
+  sql.push(
+    "INSERT INTO leagues (id, external_id, name, country, season, source, is_active, is_featured, slug) VALUES ('pp-liga', 'e2e:pp-liga', 'Liga Pronóstico E2E', 'Argentina', 2026, 'espn', 0, 1, 'liga-pronostico-e2e');",
+    "INSERT INTO teams (id, external_id, name, short_name, league_id, source) VALUES ('pp-a', 'e2e:pp-a', 'Pronóstico Alfa', 'PPA', 'pp-liga', 'espn'), ('pp-b', 'e2e:pp-b', 'Pronóstico Beta', 'PPB', 'pp-liga', 'espn');",
+    `INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, venue, status, source) VALUES ('partido-prode', 'e2e:partido-prode', 'pp-a', 'pp-b', 'pp-liga', ${kickoff}, 'Estadio E2E', 'scheduled', 'espn');`
+  );
   const sessions = [];
   for (const project of ["desktop", "mobile", "webkit-mobile"]) {
-    for (const scenario of ["delete-account", "delete-cancel", "follow", "preferences", "calendar", "logout", "navigation", "errors", "list-add", "calendar-states", "responsive-menu", "responsive-today", "responsive-today-chip", "responsive-today-mine", "quit", "unlink", "prode", "prode-invitado", "prode-tabla"]) {
+    for (const scenario of ["delete-account", "delete-cancel", "follow", "preferences", "calendar", "logout", "navigation", "errors", "list-add", "calendar-states", "responsive-menu", "responsive-today", "responsive-today-chip", "responsive-today-mine", "quit", "unlink", "prode", "prode-invitado", "prode-tabla", "prode-partido"]) {
       for (let retry = 0; retry <= 1; retry++) {
         const id = `${project}-${scenario}-${retry}`;
         sql.push(`INSERT INTO users (id, email, name, provider, provider_id) VALUES ('${id}', '${id}@example.test', 'Persona E2E', 'google', '${id}');`);

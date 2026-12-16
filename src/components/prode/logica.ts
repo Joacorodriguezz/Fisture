@@ -232,3 +232,62 @@ export function textoParaCompartir(
   lineas.push(`Mirá la tabla completa: ${enlace}`);
   return lineas.join("\n");
 }
+
+// Estado de un partido para la isla de la página pública del partido (docs/41 D8): un elemento de la respuesta de
+// GET /api/prode/pronosticos?partidos=<id>. null = la isla no muestra nada (no disponible, ausente o malformado).
+export interface PuntosIsla {
+  total: number;
+  marcador: number;
+  extra: number;
+  exacto: boolean;
+}
+
+export interface EstadoPartidoIsla {
+  id: string;
+  disponible: true;
+  estado: EstadoPartido;
+  cierre: string;
+  pidePasa: boolean;
+  pronostico: { homeGoals: number; awayGoals: number; pasa: Lado | null } | null;
+  resultado: { local: number; visitante: number } | null;
+  pasa: Lado | null;
+  puntos: PuntosIsla | null;
+}
+
+const esNumero = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const esLadoValido = (v: unknown): v is Lado => v === "home" || v === "away";
+
+export function normalizarEstadoPartido(datos: unknown, id: string): EstadoPartidoIsla | null {
+  const lista = (datos as { partidos?: unknown } | null)?.partidos;
+  const p = (Array.isArray(lista) ? lista.find((x) => (x as { id?: unknown } | null)?.id === id) : null) as Record<string, unknown> | null | undefined;
+  if (!p || p.disponible !== true) return null;
+  if (p.estado !== "abierto" && p.estado !== "cerrado" && p.estado !== "jugado") return null;
+  if (typeof p.cierre !== "string") return null;
+  const pr = p.pronostico as { homeGoals?: unknown; awayGoals?: unknown; pasa?: unknown } | null;
+  const re = p.resultado as { local?: unknown; visitante?: unknown } | null;
+  const pu = p.puntos as { total?: unknown; marcador?: unknown; extra?: unknown; exacto?: unknown } | null;
+  return {
+    id,
+    disponible: true,
+    estado: p.estado,
+    cierre: p.cierre,
+    pidePasa: p.pidePasa === true,
+    pronostico: pr && esNumero(pr.homeGoals) && esNumero(pr.awayGoals) ? { homeGoals: pr.homeGoals, awayGoals: pr.awayGoals, pasa: esLadoValido(pr.pasa) ? pr.pasa : null } : null,
+    resultado: re && esNumero(re.local) && esNumero(re.visitante) ? { local: re.local, visitante: re.visitante } : null,
+    pasa: esLadoValido(p.pasa) ? p.pasa : null,
+    puntos: pu && esNumero(pu.total) && esNumero(pu.marcador) && esNumero(pu.extra) ? { total: pu.total, marcador: pu.marcador, extra: pu.extra, exacto: pu.exacto === true } : null,
+  };
+}
+
+// Texto de un partido jugado: resultado, quién pasó (si aplica) y los puntos del usuario
+export function textoJugado({ resultado, puntos, tienePronostico, pasaNombre }: { resultado: { local: number; visitante: number } | null; puntos: PuntosIsla | null; tienePronostico: boolean; pasaNombre: string | null }): string {
+  if (!resultado) return "Esperando el resultado.";
+  const partes = [`Resultado: ${resultado.local} - ${resultado.visitante}.`];
+  if (pasaNombre) partes.push(`Pasó: ${pasaNombre}.`);
+  if (!tienePronostico) partes.push("No cargaste pronóstico.");
+  else if (puntos) {
+    const detalle = [desglosePuntos(puntos.marcador, puntos.extra), puntos.exacto ? "resultado exacto" : null].filter(Boolean).join(", ");
+    partes.push(`Sumaste ${puntos.total} ${puntos.total === 1 ? "punto" : "puntos"}${detalle ? ` (${detalle})` : ""}.`);
+  }
+  return partes.join(" ");
+}
