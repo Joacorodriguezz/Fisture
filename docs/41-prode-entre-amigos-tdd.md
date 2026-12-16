@@ -173,7 +173,7 @@ medir 2 semanas más antes de decidir. Los umbrales se ajustan con los datos del
 si tiene fila en `prode_matches` (`docs/39` D2), y esa fila sostiene el cierre (`closed_at`), el resultado a 90'
 y las pasadas. Para no perder nada de eso, `guardarPronostico` crea la fila si falta, en el mismo `db.batch` y
 antes del INSERT condicional del pronóstico: `INSERT OR IGNORE INTO prode_matches (match_id, fase, created_at)
-SELECT ... FROM matches JOIN leagues WHERE leagues.is_featured = 1 AND matches.leg IS NULL ...` con
+SELECT ... FROM matches JOIN leagues WHERE leagues.is_featured = 1 ...` con
 `fase = 'liga'`. Solo se adoptan partidos futuros, `scheduled` o `postponed`, de competencias destacadas.
 
 - **Por qué**: el costo (pasadas de `docs/40` D4, lecturas de los pendientes) crece con los partidos que alguien
@@ -181,7 +181,7 @@ SELECT ... FROM matches JOIN leagues WHERE leagues.is_featured = 1 AND matches.l
 - **Descartado**: adoptar en el sync todo el fixture de las competencias destacadas (miles de filas y pasadas
   sin pronósticos); adoptar al crear un grupo (un grupo nuevo sin pronósticos ya generaría pasadas); quitar la
   dependencia de `prode_matches` (habría que reescribir cierre, puntos y pasadas, que funcionan).
-- `leg` no nulo (ida y vuelta) también se adopta con `fase = 'liga'`: puntúa el marcador a 90' de ese partido,
+- Un partido de ida o vuelta (`RONDA_CON_VUELTA` sobre `matches.round`, `partidos.ts`) también se adopta con `fase = 'liga'`: puntúa el marcador a 90' de ese partido,
   sin quién pasa. La exclusión de `docs/38` §3.4 (`partido_con_vuelta`) sigue valiendo solo para la adopción
   curada con fase de eliminatoria.
 
