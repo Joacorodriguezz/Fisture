@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { mensajeDeLimite, syncView, toSyncStatus, type SyncStatus } from "../../lib/sync-ui";
 import { irALogin } from "../../lib/auth/client";
+import AvisoConectarCalendario from "./AvisoConectarCalendario";
 
 interface Aviso {
   code: string;
@@ -11,6 +12,7 @@ interface Aviso {
 interface SyncResponse {
   results?: { matchId: string; success: boolean; error?: string; warnings?: Aviso[] }[];
   error?: string;
+  provider?: string;
 }
 
 interface Props {
@@ -60,6 +62,8 @@ export default function SincronizarPartido({
   }
   // Títulos de eventos propios del usuario que se superponen con el partido (solo se muestran, no se guardan)
   const [solapados, setSolapados] = useState<string[]>([]);
+  // Entró con el login liviano y no conectó el calendario: se ofrece conectarlo (docs/41 D6)
+  const [sinCalendario, setSinCalendario] = useState<{ provider: string | null } | null>(null);
 
   const vista = syncView(estado, error);
 
@@ -69,6 +73,7 @@ export default function SincronizarPartido({
 
     setEstado("syncing");
     setError(null);
+    setSinCalendario(null);
 
     try {
       const res = await fetch("/api/calendario/sync", {
@@ -77,6 +82,14 @@ export default function SincronizarPartido({
         body: JSON.stringify({ matchId }),
       });
       if (res.status === 401) return irALogin();
+      if (res.status === 409) {
+        const aviso = (await res.json().catch(() => ({}))) as SyncResponse;
+        if (aviso.error === "calendario_no_conectado") {
+          setEstado("none");
+          setSinCalendario({ provider: aviso.provider ?? null });
+          return;
+        }
+      }
       if (res.status === 429) {
         setEstado("failed");
         setError(mensajeDeLimite(res.headers.get("Retry-After")));
@@ -195,6 +208,7 @@ export default function SincronizarPartido({
           Se superpone con: {solapados.join(", ")}
         </span>
       )}
+      {sinCalendario && <AvisoConectarCalendario provider={sinCalendario.provider} alineado={grande ? "izquierda" : "derecha"} />}
       {error && estado !== "failed" && <span role="alert" className="tb-error sp-mensaje">{error}</span>}
     </div>
   );

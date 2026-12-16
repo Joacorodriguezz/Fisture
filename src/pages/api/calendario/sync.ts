@@ -9,6 +9,7 @@ import { CalendarApiError, classifyCalendarError } from "../../../lib/calendar/e
 import { withApi } from "../../../lib/observability/with-api";
 import { mensajeDeError } from "../../../lib/observability/logger";
 import { MAX_PARTIDOS_POR_REQUEST } from "../../../lib/calendar/limites";
+import { calendarioNoConectado, respuestaCalendarioNoConectado } from "../../../lib/calendar/no-conectado";
 
 const MAX_MATCH_IDS = MAX_PARTIDOS_POR_REQUEST;
 
@@ -39,6 +40,9 @@ export const POST: APIRoute = withApi(async ({ request, locals }) => {
   if (idsToSync.length > MAX_MATCH_IDS) {
     return json({ error: "too_many_matchIds", max: MAX_MATCH_IDS }, 400);
   }
+
+  // Entró con el login liviano y no conectó el calendario: no hay a quién pedirle nada (docs/41 D6)
+  if (calendarioNoConectado(user)) return respuestaCalendarioNoConectado(user);
 
   const env = locals.runtime.env;
   const db = createDb(env.DB);
