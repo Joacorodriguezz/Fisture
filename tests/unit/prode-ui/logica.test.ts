@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { desglosePuntos, enlaceInvitacion, formatearCierre, filaPropiaAparte, ladoPorMarcador, mensajeDeError, normalizarRanking, normalizarRespuestaRanking, parsearGol, nuevoGol, sumarGol, minutosHasta, textoPie, textoResultado, textoParaCompartir, partidoCerrado } from "../../../src/components/prode/logica";
+import { desglosePuntos, enlaceInvitacion, formatearCierre, filaPropiaAparte, ladoPorMarcador, mensajeDeError, normalizarRanking, normalizarRespuestaRanking, parsearGol, nuevoGol, sumarGol, minutosHasta, textoPie, textoResultado, textoParaCompartir, partidoCerrado, etiquetaSemana, semanaAnterior, semanaSiguiente, normalizarTabla } from "../../../src/components/prode/logica";
 
 describe("mensajeDeError", () => {
   it("muestra 'Cerró el pronóstico' ante pronostico_cerrado", () => {
@@ -209,5 +209,46 @@ describe("partidoCerrado", () => {
     expect(partidoCerrado("2026-10-21T15:00:00Z", "scheduled", ahora)).toBe(true);
     expect(partidoCerrado("2026-10-21T16:00:00Z", "live", ahora)).toBe(true);
     expect(partidoCerrado("2026-10-21T16:00:00Z", "finished", ahora)).toBe(true);
+  });
+});
+
+describe("navegación de semanas", () => {
+  const DIA = 86_400_000;
+  const semana = { desde: Date.parse("2026-10-20T03:00:00Z"), hasta: Date.parse("2026-10-27T03:00:00Z") };
+  it("etiqueta la semana de martes a lunes", () => {
+    expect(etiquetaSemana(semana)).toBe("20/10 a 26/10");
+    // Cambio de año
+    expect(etiquetaSemana({ desde: Date.parse("2026-12-29T03:00:00Z"), hasta: Date.parse("2027-01-05T03:00:00Z") })).toBe("29/12 a 04/01");
+  });
+  it("la anterior cae dentro de la semana previa", () => {
+    expect(semanaAnterior(semana)).toBe(semana.desde - 1);
+  });
+  it("la siguiente es el inicio de la próxima semana, salvo que sea futura", () => {
+    expect(semanaSiguiente(semana, semana.hasta)).toBe(semana.hasta); // la próxima ya empezó
+    expect(semanaSiguiente(semana, semana.hasta - 1)).toBeNull(); // todavía es la semana actual
+    expect(semanaSiguiente(semana, semana.desde + 2 * DIA)).toBeNull();
+  });
+});
+
+describe("normalizarTabla", () => {
+  const cuerpo = {
+    alcance: "semana",
+    semana: { desde: 1, hasta: 2 },
+    total: 2,
+    filas: [{ posicion: 1, nombre: "Ana", puntos: 7, exactos: 2, aciertos: 2, esVos: true }, { nombre: "roto" }],
+    partidos: [
+      { id: "m1", local: "River", visitante: "Boca", inicio: "2026-10-20T18:00:00.000Z", status: "finished", resultado: { local: 2, visitante: 1 } },
+      { id: 3 },
+    ],
+  };
+  it("descarta lo que no tiene forma y conserva lo demás", () => {
+    const t = normalizarTabla(cuerpo);
+    expect(t.filas).toEqual([{ posicion: 1, nombre: "Ana", puntos: 7, exactos: 2, aciertos: 2, esVos: true }]);
+    expect(t.partidos).toEqual([cuerpo.partidos[0]]);
+    expect(t.semana).toEqual({ desde: 1, hasta: 2 });
+  });
+  it("tolera cualquier cosa", () => {
+    expect(normalizarTabla(null)).toEqual({ semana: null, filas: [], partidos: [] });
+    expect(normalizarTabla({ semana: { desde: "x" } }).semana).toBeNull();
   });
 });

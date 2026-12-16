@@ -12,6 +12,7 @@ import { GET as GET_TABLA } from "../../../src/pages/api/prode/grupos/[id]/tabla
 import { GET as GET_PRONOSTICOS } from "../../../src/pages/api/prode/grupos/[id]/pronosticos";
 import { PATCH as editar } from "../../../src/pages/api/prode/grupos/[id]";
 import { POST as unirse } from "../../../src/pages/api/prode/grupos/unirse";
+import { resumenGrupo } from "../../../src/lib/prode/grupos";
 import { puntosPorUsuario } from "../../../src/lib/prode/puntos";
 
 const en = (iso: string) => new Date(iso);
@@ -136,6 +137,17 @@ describe("tabla y pronósticos del grupo del prode", () => {
     it("desde y hasta (ms) acotan puntosPorUsuario", async () => {
       const { usuarios } = await puntosPorUsuario(t.db, { grupoId: "g1", desde: SEMANA.desde, hasta: SEMANA.hasta });
       expect(usuarios.find((u) => u.userId === "user-1")?.puntos).toBe(7);
+    });
+  });
+
+  describe("resumenGrupo (qué pantalla muestra la página del grupo)", () => {
+    it("dice si el grupo tiene ligas, solo a un integrante", async () => {
+      expect(await resumenGrupo(t.db, "user-2", "g1")).toEqual({ nombre: "Amigos", conLigas: true });
+      await t.db.insert(prodeGroups).values({ id: "g0", name: "Piloto", inviteCode: "PILOTOPILOTOPILOTO123", ownerId: "user-1", createdAt: 1 });
+      await t.db.insert(prodeGroupMembers).values({ groupId: "g0", userId: "user-1", joinedAt: 1 });
+      expect(await resumenGrupo(t.db, "user-1", "g0")).toEqual({ nombre: "Piloto", conLigas: false });
+      expect(await resumenGrupo(t.db, "user-2", "g0")).toBeNull();
+      expect(await resumenGrupo(t.db, "user-1", "no-existe")).toBeNull();
     });
   });
 

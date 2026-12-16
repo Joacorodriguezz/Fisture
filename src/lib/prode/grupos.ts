@@ -267,6 +267,18 @@ export async function detalleGrupo(db: Database, userId: string, groupId: string
   };
 }
 
+// Lo mínimo que necesita la página del grupo para elegir su pantalla: el nombre (para compartir) y si el grupo
+// tiene competencias (tabla semanal) o es del piloto (ranking de los cruces curados). null si no es integrante.
+export async function resumenGrupo(db: Database, userId: string, groupId: string): Promise<{ nombre: string; conLigas: boolean } | null> {
+  const [grupo] = await db
+    .select({ name: prodeGroups.name, ligas: sql<number>`(SELECT count(*) FROM prode_group_leagues WHERE group_id = ${prodeGroups.id})` })
+    .from(prodeGroups)
+    .innerJoin(prodeGroupMembers, and(eq(prodeGroupMembers.groupId, prodeGroups.id), eq(prodeGroupMembers.userId, userId)))
+    .where(eq(prodeGroups.id, groupId))
+    .limit(1);
+  return grupo ? { nombre: grupo.name, conLigas: Number(grupo.ligas) > 0 } : null;
+}
+
 export interface CambiosGrupo {
   nombre?: string;
   // null = quitar el premio
