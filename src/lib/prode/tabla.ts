@@ -222,7 +222,8 @@ export async function pronosticosDelPartido(db: Database, userId: string, grupoI
     })
     .from(prodeMatches)
     .innerJoin(matches, eq(matches.id, prodeMatches.matchId))
-    .where(eq(prodeMatches.matchId, matchId))
+    // Solo partidos que cuentan en este grupo (ligas y start_at): no se muestran pronósticos de otros prodes
+    .where(and(eq(prodeMatches.matchId, matchId), sql`${cuentaEnGrupoSql(grupoId)}`))
     .limit(1);
   if (!partido) return { ok: false, error: "partido_inexistente" };
   if (!cierraPronostico({ dateTime: new Date(partido.dateTime).getTime(), status: partido.status, closedAt: partido.closedAt }, ahora)) {

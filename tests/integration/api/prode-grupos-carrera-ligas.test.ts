@@ -33,6 +33,12 @@ describe("carrera de ligas al editar un grupo", () => {
     const ligas = await t.DB.prepare("SELECT league_id FROM prode_group_leagues WHERE group_id = 'g1'").all();
     expect(ligas.results).toEqual([{ league_id: "test-league" }]);
   });
+  it("con el mismo conjunto de ligas, si una dejó de ser válida tras la validación, no responde ok y el nombre no cambia", async () => {
+    // La validación del endpoint ya pasó; la liga deja de ser destacada antes del batch
+    await t.DB.prepare("UPDATE leagues SET is_featured = 0 WHERE id = 'test-league'").run();
+    expect(await actualizarGrupo(t.db, "user-1", "g1", { nombre: "Otro nombre", ligas: ["test-league"] })).toBe("ligas_invalidas");
+    expect(((await t.DB.prepare("SELECT name FROM prode_groups WHERE id = 'g1'").first()) as { name: string }).name).toBe("Amigos");
+  });
   it("actualizarGrupo con una liga no destacada devuelve ligas_invalidas y conserva el conjunto y el resto", async () => {
     const r = await actualizarGrupo(t.db, "user-1", "g1", { nombre: "Otro nombre", ligas: ["otra", "no-existe"] });
     expect(r).toBe("ligas_invalidas");

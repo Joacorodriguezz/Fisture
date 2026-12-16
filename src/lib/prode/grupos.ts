@@ -325,7 +325,10 @@ export async function actualizarGrupo(db: Database, userId: string, groupId: str
   ]);
 
   if (ligas) {
-    // El conjunto final tiene que ser el pedido; si no, alguien lo cambió en el medio
+    // El conjunto final tiene que ser el pedido y el UPDATE tiene que haberse aplicado (lo condiciona `vigentes`):
+    // si una liga dejó de ser destacada en el medio, nada cambió y se avisa en vez de responder 200
+    const [aplicado] = await db.select({ updatedAt: prodeGroups.updatedAt }).from(prodeGroups).where(eq(prodeGroups.id, groupId)).limit(1);
+    if (aplicado?.updatedAt !== ahora) return "ligas_invalidas";
     const quedaron = await db.select({ id: prodeGroupLeagues.leagueId }).from(prodeGroupLeagues).where(eq(prodeGroupLeagues.groupId, groupId));
     if (quedaron.length !== ligas.length || !quedaron.every((l) => ligas.includes(l.id))) return "ligas_invalidas";
   }

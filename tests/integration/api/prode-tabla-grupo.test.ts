@@ -318,6 +318,13 @@ describe("tabla y pronósticos del grupo del prode", () => {
       await t.db.insert(prodePredictions).values(pronostico("user-1", "m8", 1, 1, "away"));
       expect(await (await pronosticosDe(fixtures.user, "m8")).json()).toEqual({ pronosticos: [{ nombre: "Ana", homeGoals: 1, awayGoals: 1, pasa: "away", puntos: 4 }] });
     });
+    it("un partido que no cuenta en el grupo (otra competencia o anterior al inicio) da 404 sin datos", async () => {
+      for (const m of ["m4", "m5"]) {
+        const res = await pronosticosDe(fixtures.user, m);
+        expect(res.status, m).toBe(404);
+        expect(await res.text()).not.toContain("Ana");
+      }
+    });
     it("valida el partido y la pertenencia con el mismo 404 para los ajenos", async () => {
       expect((await pronosticosDe(undefined, "m2")).status).toBe(401);
       expect((await pronosticosDe(fixtures.user, null)).status).toBe(400);
