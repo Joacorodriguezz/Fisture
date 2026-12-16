@@ -8,6 +8,8 @@ interface Props {
   visitante: string;
   // Login con `next` volviendo a la página del partido + #pronostico (lo arma el servidor: es igual para todos)
   login: string;
+  // Sin sesión, invitar a iniciarla solo si el partido se puede pronosticar (lo decide el servidor, igual para todos)
+  invitar: boolean;
 }
 
 type Carga = { tipo: "cargando" } | { tipo: "sesion" } | { tipo: "error" } | { tipo: "oculto" } | { tipo: "listo"; estado: EstadoPartidoIsla };
@@ -21,7 +23,7 @@ interface Aviso {
 // (docs/35: la página anónima sale de la Cache API): acá, ya en el navegador, se pide el estado propio del usuario
 // con GET /api/prode/pronosticos?partidos=<id>. Sin sesión (401) invita a iniciarla; si el partido no se puede
 // pronosticar ni es del prode, la isla no muestra nada.
-export default function ProdePartido({ matchId, local, visitante, login }: Props) {
+export default function ProdePartido({ matchId, local, visitante, login, invitar }: Props) {
   const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export default function ProdePartido({ matchId, local, visitante, login }: Props
     (async () => {
       try {
         const res = await fetch(`/api/prode/pronosticos?partidos=${encodeURIComponent(matchId)}`);
-        if (res.status === 401) return void (vivo && setCarga({ tipo: "sesion" }));
+        if (res.status === 401) return void (vivo && setCarga({ tipo: invitar ? "sesion" : "oculto" }));
         if (!res.ok) return void (vivo && setCarga({ tipo: "error" }));
         const estado = normalizarEstadoPartido(await res.json().catch(() => null), matchId);
         if (vivo) setCarga(estado ? { tipo: "listo", estado } : { tipo: "oculto" });
@@ -40,7 +42,7 @@ export default function ProdePartido({ matchId, local, visitante, login }: Props
     return () => {
       vivo = false;
     };
-  }, [matchId]);
+  }, [matchId, invitar]);
 
   if (carga.tipo === "oculto") return null;
   return (

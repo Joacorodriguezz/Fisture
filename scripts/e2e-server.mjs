@@ -108,7 +108,9 @@ try {
   sql.push(
     "INSERT INTO leagues (id, external_id, name, country, season, source, is_active, is_featured, slug) VALUES ('pp-liga', 'e2e:pp-liga', 'Liga Pronóstico E2E', 'Argentina', 2026, 'espn', 0, 1, 'liga-pronostico-e2e');",
     "INSERT INTO teams (id, external_id, name, short_name, league_id, source) VALUES ('pp-a', 'e2e:pp-a', 'Pronóstico Alfa', 'PPA', 'pp-liga', 'espn'), ('pp-b', 'e2e:pp-b', 'Pronóstico Beta', 'PPB', 'pp-liga', 'espn');",
-    `INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, venue, status, source) VALUES ('partido-prode', 'e2e:partido-prode', 'pp-a', 'pp-b', 'pp-liga', ${kickoff}, 'Estadio E2E', 'scheduled', 'espn');`
+    `INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, venue, status, source) VALUES ('partido-prode', 'e2e:partido-prode', 'pp-a', 'pp-b', 'pp-liga', ${kickoff}, 'Estadio E2E', 'scheduled', 'espn');`,
+    // Ya jugado: no se puede pronosticar, así que al anónimo no se lo invita
+    `INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, venue, status, home_score, away_score, source) VALUES ('partido-jugado', 'e2e:partido-jugado', 'pp-a', 'pp-b', 'pp-liga', ${Math.floor(now / 1000) - 2 * 86_400}, 'Estadio E2E', 'finished', 1, 0, 'espn');`
   );
   const sessions = [];
   for (const project of ["desktop", "mobile", "webkit-mobile"]) {

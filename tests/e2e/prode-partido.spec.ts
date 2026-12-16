@@ -32,7 +32,8 @@ test("prode: pronostica desde la página del partido y lo ve al recargar", async
   await local.fill("1");
   await visitante.fill("1");
   await expect(zona.getByRole("group", { name: "¿Quién pasa?" })).toHaveCount(0);
-  await zona.getByRole("button", { name: "Guardar" }).click();
+  // El usuario se comparte entre los tests del archivo: si ya tiene pronóstico, el botón dice "Cambiar"
+  await zona.getByRole("button", { name: /^(Guardar|Cambiar)$/ }).click();
   await expect(zona.getByText("Pronóstico guardado.")).toBeVisible();
 
   await local.fill("2");
@@ -55,8 +56,16 @@ test("prode: un goles inválido se informa sin guardar", async ({ page }, info) 
   await expect(zona.getByLabel("Pronóstico Alfa")).toBeEnabled();
   await zona.getByLabel("Pronóstico Alfa").fill("99");
   await zona.getByLabel("Pronóstico Beta").fill("0");
-  await zona.getByRole("button", { name: "Guardar" }).click();
+  // Comparte usuario y partido con el test anterior: si ese ya guardó, el botón dice "Cambiar"
+  await zona.getByRole("button", { name: /^(Guardar|Cambiar)$/ }).click();
   await expect(zona.getByRole("status").filter({ hasText: "goles enteros" })).toBeVisible();
+});
+
+test("prode: en un partido ya jugado el anónimo no ve la invitación a pronosticar", async ({ page }) => {
+  await page.goto("/partidos/partido-jugado");
+  await verSeccion(page);
+  await expect(page.locator("#pronostico").getByText("Iniciá sesión para pronosticar")).toHaveCount(0);
+  await expect(page.locator("#pronostico").getByText("Cargando tu pronóstico…")).toHaveCount(0);
 });
 
 test("prode: el anónimo ve la invitación a iniciar sesión y la página sigue saliendo de la caché sin datos de usuario", async ({ page, request }, info) => {

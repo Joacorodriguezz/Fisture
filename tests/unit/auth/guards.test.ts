@@ -62,6 +62,17 @@ describe("safeNext", () => {
     expect(safeNext("/login#x")).toBeNull();
   });
 
+  it("un ancla hostil no saca del mismo origen", () => {
+    for (const hostil of ["/x#\\evil.com", "/x#%0aevil", "/x#\nevil", "/x#\tevil", "//evil.com#x", "/\\evil.com#x"]) {
+      const r = safeNext(hostil);
+      if (r !== null) expect(new URL(r, "https://fisture.com").origin, hostil).toBe("https://fisture.com");
+    }
+    for (const r of [safeNext("/x#//evil.com"), safeNext("/x#javascript:alert(1)")]) {
+      expect(r === null || r.startsWith("/x#")).toBe(true);
+      if (r) expect(new URL(r, "https://fisture.com").origin).toBe("https://fisture.com");
+    }
+  });
+
   it("rechaza vacíos y rutas no relativas", () => {
     expect(safeNext(null)).toBeNull();
     expect(safeNext(undefined)).toBeNull();
