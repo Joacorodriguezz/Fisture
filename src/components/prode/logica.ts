@@ -1,5 +1,5 @@
 // Lógica pura de la UI del prode (sin React ni DOM), para poder probarla en Vitest.
-import { horarioArgentino } from "../../lib/prode/horario";
+import { estadoSinEmpezar, horarioArgentino } from "../../lib/prode/horario";
 
 // Igual a GOLES_MAX de lib/prode/pronosticos.ts (no se importa: arrastraría la base al bundle del cliente)
 export const GOLES_MAX = 20;
@@ -145,4 +145,33 @@ export function textoPie({ editable, guardado, sinCambios, sinElegir }: { editab
   if (sinElegir) return "Elegí qué equipo pasa.";
   if (!guardado) return "Todavía no pronosticaste";
   return sinCambios ? "Podés cambiarlo hasta que empiece" : "Cambios sin guardar";
+}
+
+// Mismo criterio que cierraPronostico (lib/prode/horario.ts) sin el cierre fijado en D1: lo usa la pantalla para
+// decidir si ofrece "Ver pronósticos". El servidor vuelve a decidir (409 partido_abierto).
+export function partidoCerrado(iso: string, status: string | null | undefined, ahora: number): boolean {
+  const inicio = new Date(iso).getTime();
+  return !estadoSinEmpezar(status) || (!Number.isNaN(inicio) && ahora >= inicio);
+}
+
+const TOPE_COMPARTIR = 10;
+
+// "20/10" en hora argentina
+function diaMes(ms: number): string {
+  const [, mes, dia] = new Date(ms - 3 * 60 * 60 * 1000).toISOString().slice(0, 10).split("-");
+  return `${dia}/${mes}`;
+}
+
+// Texto corto para WhatsApp con la tabla (docs/41 D9). `semana.hasta` es exclusivo: la semana termina el lunes.
+// El enlace es el del grupo (requiere ser integrante); nunca lleva el código de invitación.
+export function textoParaCompartir(
+  tabla: FilaRanking[],
+  { grupo, semana, enlace }: { grupo: string; semana: { desde: number; hasta: number } | null; enlace: string }
+): string {
+  const cuando = semana ? `semana ${diaMes(semana.desde)} a ${diaMes(semana.hasta - 1)}` : "tabla general";
+  const lineas = [`Prode ${grupo} - ${cuando}`];
+  for (const f of tabla.slice(0, TOPE_COMPARTIR)) lineas.push(`${f.posicion}. ${f.nombre} - ${f.puntos} ${f.puntos === 1 ? "pt" : "pts"}`);
+  if (tabla.length > TOPE_COMPARTIR) lineas.push(`y ${tabla.length - TOPE_COMPARTIR} más`);
+  lineas.push(`Mirá la tabla completa: ${enlace}`);
+  return lineas.join("\n");
 }
