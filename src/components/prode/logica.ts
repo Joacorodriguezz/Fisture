@@ -23,6 +23,13 @@ export function mensajeDeError(status: number, codigo?: unknown, contexto: "pron
   if (codigo === "falta_quien_pasa") return "Si empatan, elegí qué equipo pasa.";
   if (codigo === "partido_inexistente") return "Ese partido ya no está disponible.";
   if (codigo === "limite_de_grupos") return "Llegaste al máximo de grupos que podés crear.";
+  if (codigo === "ligas_invalidas") return "Elegí entre 1 y 15 competencias de la lista.";
+  if (codigo === "premio_invalido") return "El premio puede tener hasta 80 caracteres, sin emails ni direcciones web.";
+  if (codigo === "grupo_lleno") return "El grupo ya tiene 200 integrantes.";
+  if (codigo === "dueno_no_sale") return "El dueño no puede salir del grupo.";
+  if (codigo === "no_permitido") return "No tenés permiso para hacer eso.";
+  if (codigo === "integrante_cambio") return "La lista de integrantes cambió. Se actualizó: probá de nuevo.";
+  if (codigo === "sin_cambios") return "No hay nada para guardar.";
   if (contexto === "unirse") return "La invitación no es válida. Pedí un enlace nuevo a quien te invitó.";
   // El API de grupos devuelve su propio texto en español en 400; un código técnico no se muestra
   if (typeof codigo === "string" && /\s/.test(codigo)) return codigo;
