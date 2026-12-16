@@ -7,7 +7,8 @@ import { leagues, leagueTeams, matches, prodeGroupLeagues, prodeGroupMembers, pr
 import type { Database } from "../db";
 import { cierraPronostico, ESTADOS_SIN_EMPEZAR, FASE_LIGA, horarioArgentino } from "./horario";
 import { listarCruces, type PartidoProde } from "./partidos";
-import { SOURCE_MANUAL, type Lado } from "./reglas";
+import { goles90Local, goles90Visitante, pasaEfectivo, puntuaSql } from "./puntos";
+import { puntosDelPartido, PUNTOS_EXACTO, SOURCE_MANUAL, type Lado } from "./reglas";
 
 const DIA_MS = 86_400_000;
 // Ventana y tope de los partidos de liga que se ofrecen sin que nadie los haya pronosticado (docs/41 D7)
@@ -246,4 +247,81 @@ export async function listarParaPronosticar(db: Database, userId: string, ahora:
   ]);
   const vistos = new Set(propios.map((p) => p.id));
   return [...propios, ...ofrecidos.filter((p) => !vistos.has(p.id))].sort((a, b) => a.horario.cierraEn - b.horario.cierraEn);
+}
+
+// Hasta cuántos partidos pide la isla de la página del partido en un solo GET (docs/41 D8)
+export const MAX_PARTIDOS_CONSULTA = 20;
+
+export type EstadoParaPartido =
+  | { id: string; disponible: false }
+  | {
+      id: string;
+      disponible: true;
+      estado: EstadoPronostico;
+      cierre: string;
+      // Un cruce curado de eliminatoria pide quién pasa con un empate; un liga no (docs/41 D2)
+      pidePasa: boolean;
+      pronostico: Pronostico | null;
+      // Solo con el partido jugado y puntuando (mismas condiciones que puntosPorUsuario)
+      resultado: { local: number; visitante: number } | null;
+      pasa: Lado | null;
+      puntos: { total: number; marcador: number; extra: number; exacto: boolean } | null;
+    };
+
+// Estado de cada partido pedido para quien pregunta (docs/41 D8): si se puede pronosticar, su pronóstico y sus puntos.
+// Una sola consulta con todos los ids. Nunca adopta ni escribe, y no trae datos de otros usuarios.
+// Un partido sin fila es adoptable si lo sería PUT (destacado, no manual, sin empezar); con `amigos` en false
+// (PRODE_AMIGOS=off) solo están disponibles los cruces curados. Devuelve en el orden pedido.
+export async function estadoParaPartidos(db: Database, userId: string, ids: string[], ahora: Date = new Date(), auto = true, amigos = true): Promise<EstadoParaPartido[]> {
+  if (ids.length === 0) return [];
+  const filas = await db
+    .select({
+      id: matches.id,
+      dateTime: matches.dateTime,
+      status: matches.status,
+      source: matches.source,
+      destacada: leagues.isFeatured,
+      fase: prodeMatches.fase,
+      closedAt: prodeMatches.closedAt,
+      excluidoAt: prodeMatches.excludedAt,
+      local90: goles90Local(auto),
+      visitante90: goles90Visitante(auto),
+      pasaReal: pasaEfectivo(auto),
+      puntua: puntuaSql(auto),
+      homeGoals: prodePredictions.homeGoals,
+      awayGoals: prodePredictions.awayGoals,
+      pasaPronostico: prodePredictions.pasa,
+    })
+    .from(matches)
+    .innerJoin(leagues, eq(leagues.id, matches.leagueId))
+    .leftJoin(prodeMatches, eq(prodeMatches.matchId, matches.id))
+    .leftJoin(prodePredictions, and(eq(prodePredictions.matchId, matches.id), eq(prodePredictions.userId, userId)))
+    .where(inArray(matches.id, ids));
+  const porId = new Map(filas.map((f) => [f.id, f]));
+  return ids.map((id): EstadoParaPartido => {
+    const f = porId.get(id);
+    if (!f) return { id, disponible: false };
+    const delProde = f.fase !== null;
+    const noDisponible = delProde ? (f.fase === FASE_LIGA && !amigos) || f.excluidoAt !== null : !amigos || !f.destacada || f.source === SOURCE_MANUAL;
+    if (noDisponible) return { id, disponible: false };
+    const estado = estadoDe({ dateTime: f.dateTime, status: f.status, closedAt: f.closedAt }, ahora);
+    // Sin fila solo se ofrece lo que todavía se puede adoptar: un partido sin empezar
+    if (!delProde && estado !== "abierto") return { id, disponible: false };
+    const esLiga = !delProde || f.fase === FASE_LIGA;
+    const propio: Pronostico | null = f.homeGoals === null || f.awayGoals === null ? null : { homeGoals: f.homeGoals, awayGoals: f.awayGoals, pasa: esLado(f.pasaPronostico) ? f.pasaPronostico : null };
+    const puntua = estado === "jugado" && Boolean(f.puntua) && f.local90 !== null && f.visitante90 !== null;
+    const resultado = puntua ? { local: f.local90!, visitante: f.visitante90! } : null;
+    const detalle = propio && resultado ? puntosDelPartido({ local: propio.homeGoals, visitante: propio.awayGoals, pasa: propio.pasa }, resultado, esLiga ? null : f.pasaReal) : null;
+    return {
+      id,
+      disponible: true,
+      estado,
+      cierre: f.dateTime.toISOString(),
+      pidePasa: !esLiga,
+      pronostico: propio,
+      resultado,
+      pasa: puntua && !esLiga ? f.pasaReal : null,
+      puntos: detalle ? { total: detalle.total, marcador: detalle.marcador, extra: detalle.extra, exacto: detalle.marcador === PUNTOS_EXACTO } : null,
+    };
+  });
 }
