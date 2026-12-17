@@ -10,7 +10,10 @@ interface Pronostico {
 
 interface Partido {
   id: string;
+  // 'liga': partido adoptado por un pronóstico; no pide quién pasa (docs/41 D2)
+  fase: string | null;
   faseEtiqueta: string | null;
+  competencia: string;
   horario: { fecha: string; hora: string };
   local: { nombre: string };
   visitante: { nombre: string };
@@ -36,7 +39,7 @@ interface Aviso {
   texto: string;
 }
 
-// Pronósticos del prode: GET/PUT /api/prode/pronosticos y puntos de GET /api/prode/mis-puntos.
+// Pronósticos del prode: GET /api/prode/partidos (curados y de liga), PUT /api/prode/pronosticos y puntos de GET /api/prode/mis-puntos.
 // El servidor decide el cierre con su propia hora; acá solo se deshabilita para no tentar al usuario.
 export default function ProdePronosticos() {
   const [partidos, setPartidos] = useState<Partido[] | null>(null);
@@ -53,19 +56,28 @@ export default function ProdePronosticos() {
     let vivo = true;
     (async () => {
       try {
-        const [rp, rm] = await Promise.all([fetch("/api/prode/pronosticos"), fetch("/api/prode/mis-puntos")]);
+        const [rp, rm, rl] = await Promise.all([
+          fetch("/api/prode/partidos"),
+          fetch("/api/prode/mis-puntos"),
+          fetch("/api/prode/mis-puntos?fase=liga"),
+        ]);
         const dp = (await rp.json().catch(() => ({}))) as { partidos?: Partido[]; error?: string };
         if (!rp.ok || !Array.isArray(dp.partidos)) {
           if (vivo) setError(mensajeDeError(rp.status, dp.error));
           return;
         }
         if (vivo) setPartidos(dp.partidos);
-        if (rm.ok) {
-          const dm = (await rm.json().catch(() => null)) as { puntos?: number; partidos?: PuntosPartido[] } | null;
-          if (vivo && dm && Array.isArray(dm.partidos)) {
-            setPuntos({ total: dm.puntos ?? 0, porPartido: new Map(dm.partidos.map((p) => [p.matchId, p])) });
-          }
+        // Tus puntos suman los cruces del piloto y los partidos de liga (docs/41 D2)
+        let total = 0;
+        const porPartido = new Map<string, PuntosPartido>();
+        for (const r of [rm, rl]) {
+          if (!r.ok) continue;
+          const dm = (await r.json().catch(() => null)) as { puntos?: number; partidos?: PuntosPartido[] } | null;
+          if (!dm || !Array.isArray(dm.partidos)) continue;
+          total += dm.puntos ?? 0;
+          for (const p of dm.partidos) porPartido.set(p.matchId, p);
         }
+        if (vivo && (rm.ok || rl.ok)) setPuntos({ total, porPartido });
       } catch {
         if (vivo) setError("No se pudo cargar el prode. Probá de nuevo.");
       }
@@ -126,6 +138,7 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
     partido.estado === "jugado" ? "jugado" : partido.estado === "cerrado" || cerradoServidor || ahora >= new Date(partido.cierre).getTime() ? "cerrado" : "abierto";
   const editable = estado === "abierto";
   const id = `prode-${partido.id}`;
+  const esLiga = partido.fase === "liga";
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
@@ -137,8 +150,8 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
       return;
     }
     // Con empate hay que elegir quién pasa; con un ganador se deriva y no se manda (docs/40 R2)
-    const pasaEnviado = homeGoals === awayGoals ? pasa : null;
-    if (homeGoals === awayGoals && pasaEnviado === null) {
+    const pasaEnviado = !esLiga && homeGoals === awayGoals ? pasa : null;
+    if (!esLiga && homeGoals === awayGoals && pasaEnviado === null) {
       setMensaje({ tipo: "error", texto: mensajeDeError(400, "falta_quien_pasa") });
       return;
     }
@@ -167,13 +180,13 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
 
   // Lo que se está cargando: con empate pide elegir quién pasa; con un ganador, ese equipo pasa
   const lado = ladoPorMarcador(parsearGol(local), parsearGol(visitante));
-  const pasaCargado = lado === "empate" ? pasa : null;
-  const sinElegir = lado === "empate" && pasa === null;
+  const pasaCargado = !esLiga && lado === "empate" ? pasa : null;
+  const sinElegir = !esLiga && lado === "empate" && pasa === null;
   const sinCambios =
     guardado !== null && String(guardado.homeGoals) === local.trim() && String(guardado.awayGoals) === visitante.trim() && guardado.pasa === pasaCargado;
   const nombreDe = (l: Lado) => (l === "home" ? partido.local.nombre : partido.visitante.nombre);
   // Lo guardado, para un partido que ya no se edita
-  const ladoGuardado = guardado ? ladoPorMarcador(guardado.homeGoals, guardado.awayGoals) : null;
+  const ladoGuardado = guardado && !esLiga ? ladoPorMarcador(guardado.homeGoals, guardado.awayGoals) : null;
   const pasaGuardado = ladoGuardado === "empate" ? guardado!.pasa : ladoGuardado;
   const desglose = puntos ? desglosePuntos(puntos.marcador, puntos.extra) : null;
 
@@ -189,7 +202,7 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
   return (
     <form noValidate onSubmit={guardar} aria-labelledby={`${id}-titulo`} style={{ ...tarjeta, borderTop: `4px solid ${filete}` }}>
       <div style={etiquetaTarjeta}>
-        <span style={{ color: "var(--rojo)", fontWeight: 700 }}>{partido.faseEtiqueta ?? "Prode"}</span>
+        <span style={{ color: "var(--rojo)", fontWeight: 700 }}>{partido.faseEtiqueta ?? (partido.competencia || "Prode")}</span>
         <span style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", color: "var(--tinta-suave)" }}>
           <span>
             {estado === "abierto" ? `Cierra ${formatearCierre(partido.cierre)}` : `${partido.horario.fecha} ${partido.horario.hora} hs`} · {ETIQUETA_ESTADO[estado]}
@@ -226,7 +239,7 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
           </div>
         </div>
       ))}
-      {editable && lado === "empate" && (
+      {editable && !esLiga && lado === "empate" && (
         <fieldset style={grupoPasa} disabled={ocupado}>
           <legend style={leyendaPasa}>¿Quién pasa?</legend>
           {(["home", "away"] as const).map((l) => (
@@ -237,7 +250,7 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
           ))}
         </fieldset>
       )}
-      {editable && (lado === "home" || lado === "away") && <span style={suave}>Pasa: {nombreDe(lado)}</span>}
+      {editable && !esLiga && (lado === "home" || lado === "away") && <span style={suave}>Pasa: {nombreDe(lado)}</span>}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, borderTop: "1px solid var(--linea)", paddingTop: 12 }}>
         <span style={suave}>
           {textoPie({ editable, guardado: guardado !== null, sinCambios, sinElegir })}
@@ -249,12 +262,12 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
         )}
       </div>
       {estado === "cerrado" && <span style={suave}>{guardado ? "Cerró el pronóstico" : "Cerró el pronóstico. No cargaste uno."}</span>}
-      {!editable && guardado && (
+      {!editable && guardado && !esLiga && (
         <span style={suave}>{pasaGuardado ? `En tu pronóstico pasa: ${nombreDe(pasaGuardado)}.` : "No elegiste quién pasa."}</span>
       )}
       {estado === "jugado" && (
         <span style={texto}>
-          {textoResultado(partido.resultado, partido.pasa ? nombreDe(partido.pasa) : null)}
+          {esLiga && partido.resultado ? `Resultado: ${partido.resultado.local} - ${partido.resultado.visitante}. ` : textoResultado(partido.resultado, partido.pasa ? nombreDe(partido.pasa) : null)}
           {guardado ? "" : "No cargaste pronóstico. "}
           {puntos
             ? `Sumaste ${puntos.puntos} ${puntos.puntos === 1 ? "punto" : "puntos"}${desglose || puntos.exacto ? ` (${[desglose, puntos.exacto ? "resultado exacto" : null].filter(Boolean).join(", ")})` : ""}.`

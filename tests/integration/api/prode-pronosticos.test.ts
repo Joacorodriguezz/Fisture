@@ -275,8 +275,8 @@ describe("/api/prode/pronosticos", () => {
     }
     expect((await callApi(PUT, t.DB, { user: fixtures.user, method: "PUT", rawBody: "{no es json" })).status).toBe(400);
     expect((await put({ matchId: "no-existe", homeGoals: 1, awayGoals: 0 })).status).toBe(404);
-    // Un partido que no es del prode no se pronostica
-    expect((await put({ matchId: "superclasico", homeGoals: 1, awayGoals: 0 })).status).toBe(404);
+    // Un partido que no es del prode no se pronostica; con PRODE_AMIGOS prendido se adopta (prode-amigos-adopcion.test.ts)
+    expect((await callApi(PUT, t.DB, { user: fixtures.user, method: "PUT", body: { matchId: "superclasico", homeGoals: 1, awayGoals: 0 }, env: { PRODE_AMIGOS: "off" } })).status).toBe(404);
     expect((await t.DB.prepare("SELECT COUNT(*) AS n FROM prode_predictions").first<any>()).n).toBe(0);
   });
 });

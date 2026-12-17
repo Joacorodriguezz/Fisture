@@ -57,6 +57,12 @@ export function resultadoAutoHabilitado(env: { PRODE_RESULTADO_AUTO?: string } |
   return env?.PRODE_RESULTADO_AUTO?.trim().toLowerCase() !== "off";
 }
 
+// Interruptor del prode entre amigos (docs/41 D12): con PRODE_AMIGOS=off (rige tras un deploy) no se adoptan
+// partidos y las listas muestran solo los cruces curados. Cada handler lo lee y pasa el booleano.
+export function prodeAmigosHabilitado(env: { PRODE_AMIGOS?: string } | undefined): boolean {
+  return env?.PRODE_AMIGOS?.trim().toLowerCase() !== "off";
+}
+
 // Un automático puntúa solo si está confirmado (docs/40 §4.3)
 const autoConfirmado = sql`${prodeMatches.autoConfirmadoAt} IS NOT NULL`;
 

@@ -117,6 +117,23 @@ describe("presupuesto de subrequests de POST /api/admin/prode/sync", () => {
     expect(total()).toBe(26);
   });
 
+  // docs/41 paso 2: los partidos liga adoptados por un pronóstico entran en las pasadas como cualquier otro
+  it("diez partidos liga de tres competencias entran en las pasadas y quedan dentro de 45", async () => {
+    let id = 0;
+    for (const [liga, cantidad] of [["arg.1", 4], ["conmebol.libertadores", 3], ["conmebol.sudamericana", 3]] as const) {
+      const partidos = Array.from({ length: cantidad }, () => ({ id: ++id, liga, inicio: AHORA.getTime() - 3 * H, fase: "liga" }));
+      await sembrarPartidos(t.db, partidos);
+      eventos[liga] = partidos.map((p) => evento(p.id, p.inicio));
+    }
+    fallosPorUrl = 2;
+    const presupuesto = new Presupuesto(PRESUPUESTO_SUBREQUESTS);
+    const resultado = await request(contarD1(t.DB, presupuesto));
+    expect(resultado).toMatchObject({ status: "success", partidos: 10, competencias: 3 });
+    expect(presupuesto.usado + total()).toBeLessThanOrEqual(PRESUPUESTO_SUBREQUESTS);
+    expect(usado.resumen).toBe(0);
+    expect(total()).toBeLessThanOrEqual(45);
+  });
+
   // Contando cada sentencia del batch (criterio conservador de calendar/presupuesto.ts)
   it("ocho cruces definidos por penales a la vez entran en el margen aun contando cada sentencia", async () => {
     await sembrar(["arg.1"], 8);

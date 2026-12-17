@@ -11,14 +11,17 @@ import { leagues, matches, prodeMatches, teams } from "../../../drizzle/schema";
 import type { Database } from "../db";
 import { enEsperaSql, goles90Local, goles90Visitante, pasaEfectivo } from "./puntos";
 import { ladoQuePasa, SOURCE_MANUAL, type Lado } from "./reglas";
-import { cierraPronostico, ESTADOS_EMPEZADO, esFase, etiquetaFase, horarioArgentino, parsearHorarioArgentino, type Fase, type HorarioMostrado } from "./horario";
+import { cierraPronostico, ESTADOS_EMPEZADO, esFase, etiquetaFase, FASE_LIGA, horarioArgentino, parsearHorarioArgentino, type Fase, type HorarioMostrado } from "./horario";
 
 export { SOURCE_MANUAL };
 
 export interface PartidoProde {
   id: string;
-  fase: Fase | null;
+  // 'liga': partido adoptado por un pronóstico (docs/41 D1), sin quién pasa
+  fase: Fase | typeof FASE_LIGA | null;
   faseEtiqueta: string | null;
+  // Nombre de la competencia
+  competencia: string;
   horario: HorarioMostrado;
   local: { id: string; nombre: string };
   visitante: { id: string; nombre: string };
@@ -64,13 +67,15 @@ function consultaPartidos(db: Database, auto: boolean, ahora = Date.now()) {
     .select({
       m: matches,
       v: prodeMatches,
+      liga: leagues.name,
       local90: goles90Local(auto),
       visitante90: goles90Visitante(auto),
       pasaReal: pasaEfectivo(auto),
       espera: enEsperaSql(auto, ahora),
     })
     .from(matches)
-    .innerJoin(prodeMatches, eq(prodeMatches.matchId, matches.id));
+    .innerJoin(prodeMatches, eq(prodeMatches.matchId, matches.id))
+    .innerJoin(leagues, eq(leagues.id, matches.leagueId));
 }
 type FilaProde = Awaited<ReturnType<typeof consultaPartidos>>[number];
 
@@ -91,13 +96,14 @@ async function armar(db: Database, filas: FilaProde[]): Promise<PartidoAdmin[]> 
   const ids = [...new Set(filas.flatMap(({ m }) => [m.homeTeamId, m.awayTeamId]))];
   const equipos = await db.select({ id: teams.id, name: teams.name }).from(teams).where(inArray(teams.id, ids));
   const nombre = (tid: string) => equipos.find((e) => e.id === tid)?.name ?? "";
-  return filas.map(({ m, v, local90, visitante90, pasaReal, espera }) => {
+  return filas.map(({ m, v, liga, local90, visitante90, pasaReal, espera }) => {
     // La fase sale del vínculo (en un partido de ESPN, matches.round es la del proveedor)
-    const fase = esFase(v.fase) ? v.fase : null;
+    const fase = esFase(v.fase) ? v.fase : v.fase === FASE_LIGA ? FASE_LIGA : null;
     return {
       id: m.id,
       fase,
-      faseEtiqueta: fase ? etiquetaFase(fase) : null,
+      faseEtiqueta: esFase(fase) ? etiquetaFase(fase) : null,
+      competencia: liga,
       horario: horarioArgentino(m.dateTime),
       local: { id: m.homeTeamId, nombre: nombre(m.homeTeamId) },
       visitante: { id: m.awayTeamId, nombre: nombre(m.awayTeamId) },

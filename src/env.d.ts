@@ -46,6 +46,8 @@ interface Env {
   HTML_CACHE?: string;
   // "off" hace que el prode ignore todo resultado automático de ESPN, incluso el confirmado (docs/40 D3). Ausente = prendido
   PRODE_RESULTADO_AUTO?: string;
+  // "off" apaga el prode entre amigos (docs/41 D12): no se adoptan partidos y /prode muestra solo los cruces curados. Ausente = prendido
+  PRODE_AMIGOS?: string;
 }
 
 // Lo define astro.config.mjs (vite.define); puede faltar en Vitest o en astro dev
