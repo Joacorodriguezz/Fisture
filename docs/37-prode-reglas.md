@@ -52,6 +52,18 @@ El ranking suma los puntos de todos tus pronósticos. Si dos o más participante
 
 Te podés sumar en cualquier momento. Empezás con **0 puntos** y podés pronosticar todos los partidos que **sigan abiertos**. Los partidos que ya empezaron o terminaron no se pueden pronosticar ni recuperar.
 
+## 8. Partidos de liga y grupos entre amigos
+
+Desde el prode entre amigos (`docs/41`) se puede pronosticar cualquier partido de las competencias destacadas, no solo los cruces de los playoffs. Las reglas de las secciones 1 a 7 valen igual, con estas diferencias.
+
+- **Partidos de liga: sin "quién pasa".** Un partido de liga (por ejemplo de la Premier o de la Liga Profesional) se puntúa solo con el marcador a 90 minutos: exacto 3, ganador o empate 1, fallo 0. No se pregunta quién pasa aunque pronostiques un empate, y el máximo por partido es 3. Un partido puntúa cuando terminó y tiene el marcador a 90 minutos cargado (no espera a "quién pasó"). Los cruces de ida y vuelta de una copa también se puntúan así, partido a partido.
+- **Un partido entra al prode cuando alguien lo pronostica.** Hasta entonces no ocupa nada. Cierra, se reprograma y se cancela con las mismas reglas de las secciones 4 y 5.
+- **Competencias del grupo.** Cada grupo elige las competencias que cuentan (por defecto, las de los equipos que sigue quien lo crea; si no sigue ninguno, la Liga Profesional). Un partido cuenta en el grupo si su competencia está entre ellas y empieza desde que se creó el grupo. Cambiar las competencias reordena la tabla.
+- **Tabla de la semana y tabla general.** Cada grupo tiene dos tablas con el mismo puntaje y desempate de la sección 6: la **semana Fisture** (de martes a lunes, hora argentina, según el inicio de los partidos) y la **general** (todo lo que cuenta en el grupo). Los grupos del piloto, sin competencias, siguen contando solo los cruces de los playoffs.
+- **Pronósticos de los demás.** Los pronósticos de los otros integrantes se ven solo después de que empieza el partido; antes, nadie los ve.
+- **Premio.** El campo «premio» del grupo es un texto libre del administrador (hasta 80 caracteres). Fisture no da ni garantiza premios; ver `/terminos`.
+- **Ranking de los playoffs.** El ranking general y por fase del piloto no cuenta los partidos de liga.
+
 ## Notas de implementación
 
 - **Quién pasa (migración 0022, `docs/40`).** `prode_predictions.pasa` (`home` | `away`) se guarda solo con un empate pronosticado; con ganador es `NULL` y se deriva del marcador. En un partido de ESPN el equipo que pasó se carga solo (`prode_matches.auto_pasa`, `docs/40` D1); `prode_matches.pasa` es la corrección del admin por excepción (`PATCH {id, pasa}`), gana sobre lo automático y solo vale con empate a 90'. En un cruce manual terminado en empate lo carga el admin. Un partido puntúa si está `finished` y tiene marcador a 90' **y** equipo que pasó (`puntos.ts`, `pasaEfectivo`). Un empate pronosticado antes de la 0022 no tiene `pasa` y no suma el extra. Cálculo en `reglas.ts` (`puntosDelPartido`).
