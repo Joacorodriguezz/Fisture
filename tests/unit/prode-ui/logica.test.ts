@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { desglosePuntos, enlaceInvitacion, formatearCierre, filaPropiaAparte, ladoPorMarcador, mensajeDeError, normalizarRanking, normalizarRespuestaRanking, parsearGol, nuevoGol, sumarGol, minutosHasta, textoPie, textoResultado, textoParaCompartir, partidoCerrado, etiquetaSemana, semanaAnterior, semanaSiguiente, normalizarTabla } from "../../../src/components/prode/logica";
+import { desglosePuntos, enlaceInvitacion, formatearCierre, filaPropiaAparte, ladoPorMarcador, mensajeDeError, normalizarRanking, normalizarRespuestaRanking, parsearGol, nuevoGol, sumarGol, minutosHasta, textoPie, textoResultado, textoParaCompartir, partidoCerrado, etiquetaSemana, semanaAnterior, semanaSiguiente, normalizarTabla, normalizarEstadoPartido, textoJugado } from "../../../src/components/prode/logica";
 
 describe("mensajeDeError", () => {
   it("muestra 'Cerró el pronóstico' ante pronostico_cerrado", () => {
@@ -250,5 +250,46 @@ describe("normalizarTabla", () => {
   it("tolera cualquier cosa", () => {
     expect(normalizarTabla(null)).toEqual({ semana: null, filas: [], partidos: [] });
     expect(normalizarTabla({ semana: { desde: "x" } }).semana).toBeNull();
+  });
+});
+
+describe("normalizarEstadoPartido (isla de la página del partido)", () => {
+  const disponible = { id: "m1", disponible: true, estado: "abierto", cierre: "2026-11-22T21:00:00.000Z", pidePasa: false, pronostico: { homeGoals: 2, awayGoals: 1, pasa: null }, resultado: null, pasa: null, puntos: null };
+  const respuesta = (...partidos: unknown[]) => ({ partidos });
+
+  it("un partido disponible conserva lo que la API manda", () => {
+    expect(normalizarEstadoPartido(respuesta(disponible), "m1")).toEqual(disponible);
+  });
+
+  it("no disponible, ausente o con otra forma: null (la isla no muestra nada)", () => {
+    expect(normalizarEstadoPartido(respuesta({ id: "m1", disponible: false }), "m1")).toBeNull();
+    expect(normalizarEstadoPartido(respuesta(disponible), "otro")).toBeNull();
+    expect(normalizarEstadoPartido({}, "m1")).toBeNull();
+    expect(normalizarEstadoPartido(null, "m1")).toBeNull();
+    expect(normalizarEstadoPartido(respuesta({ ...disponible, estado: "raro" }), "m1")).toBeNull();
+    expect(normalizarEstadoPartido(respuesta({ ...disponible, cierre: 3 }), "m1")).toBeNull();
+  });
+
+  it("un pronóstico mal formado se descarta sin tirar el resto", () => {
+    expect(normalizarEstadoPartido(respuesta({ ...disponible, pronostico: { homeGoals: "2" } }), "m1")).toMatchObject({ pronostico: null });
+  });
+
+  it("resultado y puntos con forma inválida quedan en null", () => {
+    expect(normalizarEstadoPartido(respuesta({ ...disponible, resultado: { local: 1 }, puntos: { total: "3" } }), "m1")).toMatchObject({ resultado: null, puntos: null });
+  });
+});
+
+describe("textoJugado", () => {
+  const puntos = (total: number, marcador: number, extra: number, exacto: boolean) => ({ total, marcador, extra, exacto });
+  it("resultado y puntos con el exacto", () => {
+    expect(textoJugado({ resultado: { local: 1, visitante: 1 }, puntos: puntos(3, 3, 0, true), tienePronostico: true, pasaNombre: null })).toBe("Resultado: 1 - 1. Sumaste 3 puntos (resultado exacto).");
+  });
+  it("un punto en singular y el desglose de quién pasa", () => {
+    expect(textoJugado({ resultado: { local: 2, visitante: 0 }, puntos: puntos(1, 1, 0, false), tienePronostico: true, pasaNombre: null })).toBe("Resultado: 2 - 0. Sumaste 1 punto.");
+    expect(textoJugado({ resultado: { local: 1, visitante: 1 }, puntos: puntos(4, 3, 1, true), tienePronostico: true, pasaNombre: "Boca" })).toBe("Resultado: 1 - 1. Pasó: Boca. Sumaste 4 puntos (3 + 1, resultado exacto).");
+  });
+  it("sin pronóstico lo dice; sin resultado todavía no hay nada que contar", () => {
+    expect(textoJugado({ resultado: { local: 0, visitante: 0 }, puntos: null, tienePronostico: false, pasaNombre: null })).toBe("Resultado: 0 - 0. No cargaste pronóstico.");
+    expect(textoJugado({ resultado: null, puntos: null, tienePronostico: true, pasaNombre: null })).toBe("Esperando el resultado.");
   });
 });

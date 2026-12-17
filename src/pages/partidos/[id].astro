@@ -5,10 +5,17 @@ import Titular from "../../components/tribuna/Titular.astro";
 import Escudo from "../../components/tribuna/Escudo.astro";
 import Recuadro from "../../components/tribuna/Recuadro.astro";
 import SincronizarPartido from "../../components/islands/SincronizarPartido";
+import ProdePartido from "../../components/islands/ProdePartido";
+import { loginHref } from "../../lib/auth/guards";
 import { createDb } from "../../lib/db";
 import { getMatchDetail, getSyncStates } from "../../lib/db/queries";
 import { getPreferences } from "../../lib/db/preferences";
 import { diaISO, fechaCorta, fechaLarga, hora, horaConDia, horaFin, horaPorPais, listaConY, providerLabel } from "../../lib/format";
+import { prodeAmigosHabilitado } from "../../lib/prode/puntos";
+import { estadoSinEmpezar } from "../../lib/prode/horario";
+import { SOURCE_MANUAL } from "../../lib/prode/reglas";
+import { prodeMatches } from "../../../drizzle/schema";
+import { eq } from "drizzle-orm";
 import { jsonLdMigas, jsonLdPartido, rutaPublica } from "../../lib/seo";
 import { descripcionPartido, marcadorPartido, respuestaPartido, textoResultado } from "../../lib/seo-partido";
 
@@ -55,6 +62,20 @@ const horasPorPais = match.status === "cancelled" || match.status === "postponed
 const puedeCambiar = match.status !== "finished" && match.status !== "cancelled";
 
 const appUrl = Astro.locals.runtime.env.PUBLIC_APP_URL;
+// Pronóstico del prode (docs/41 D8): esta sección es igual para todos (la página anónima va a la Cache API, docs/35);
+// la isla pide en el navegador lo que depende del usuario. Con PRODE_AMIGOS=off no se renderiza.
+const prodeAmigos = prodeAmigosHabilitado(Astro.locals.runtime.env);
+// A quien no tiene sesión solo se lo invita a pronosticar si el partido se puede pronosticar: sin empezar y
+// adoptable (liga destacada, no manual) o un cruce del prode. Es igual para todos, así que entra en la caché
+// del HTML (docs/35); un partido que empieza dentro del TTL lo rechaza el servidor al guardar.
+const sinEmpezar = estadoSinEmpezar(match.status) && match.dateTime.getTime() > Date.now();
+const invitarPronostico =
+  prodeAmigos &&
+  sinEmpezar &&
+  ((league.isFeatured && match.source !== SOURCE_MANUAL) ||
+    (match.source === SOURCE_MANUAL &&
+      (await db.select({ id: prodeMatches.matchId }).from(prodeMatches).where(eq(prodeMatches.matchId, match.id)).limit(1)).length > 0));
+const loginPronostico = loginHref(`${rutaPublica("partidos", match.id)}#pronostico`);
 const descripcion = descripcionPartido(detalle);
 const jsonLd = [
   jsonLdPartido(appUrl, { match, homeTeam, awayTeam, league }),
@@ -101,6 +122,11 @@ const jsonLd = [
             {user && <div><b>Avisos:</b> {avisosTxt}</div>}
           </div>
         </Recuadro>
+        {prodeAmigos && (
+          <section id="pronostico" style="scroll-margin-top:16px">
+            <ProdePartido client:visible matchId={match.id} local={homeTeam.name} visitante={awayTeam.name} login={loginPronostico} invitar={invitarPronostico} />
+          </section>
+        )}
         {horasPorPais.length > 0 && (
           <section aria-labelledby="hora-por-pais" style="display:flex;flex-direction:column;gap:8px">
             <h2 id="hora-por-pais" style="margin:0;font:400 26px/1.1 var(--font-titular)">Hora en cada país</h2>

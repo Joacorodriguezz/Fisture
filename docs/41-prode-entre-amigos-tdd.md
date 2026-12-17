@@ -514,3 +514,35 @@ Desvíos respecto del diseño, por paso (se completa a medida que se implementa)
   deja de ser destacada entre la validación y el INSERT todavía puede dejar el grupo con menos ligas (ventana mínima,
   no corregida).
 - *Pendiente*: pruebas manuales de compartir en iPhone y Android; el aviso de "Abrilo en el navegador" es del paso 7.
+
+**Paso 5 (isla en la página del partido y link en el calendario)**
+
+- *GET `?partidos=`*: devuelve `{partidos: [...]}` en el orden pedido y sin repetidos (hasta 20; más da 400
+  `demasiados_partidos`, vacío o un id de más de 100 caracteres da 400 `partidos_invalidos`). Un partido es
+  `{id, disponible: false}` si no existe, está excluido, es un `liga` con `PRODE_AMIGOS=off` o no se puede
+  adoptar (liga no destacada, cruce manual sin vínculo, ya empezado, con `off`). Si está disponible trae `estado`,
+  `cierre`, `pidePasa`, `pronostico`, `resultado`, `pasa` y `puntos` (`total`, `marcador`, `extra`, `exacto`). No
+  adopta ni escribe: la adopción sigue siendo del `PUT`. La política pasó de ninguna a `prode_lectura` para todo el
+  GET (también la lista sin `partidos`), que es lo que decía §6.
+- *Isla `ProdePartido`*: el servidor renderiza, igual para todos, el título y "Cargando tu pronóstico…" dentro de
+  `<section id="pronostico">`; el resto sale del navegador. Un partido no disponible **no muestra nada** (la isla
+  devuelve `null`, incluido el título, así que el bloque se colapsa). Con `client:visible` hay que llegar a la
+  sección para que se hidrate; el ancla `#pronostico` lo hace. Cerrado muestra el pronóstico propio sin editar;
+  jugado, resultado y puntos (`textoJugado`, en `logica.ts`). Un `liga` no pide quién pasa; un cruce curado sí.
+  Sin sesión (401) invita a iniciarla con `loginHref("/partidos/<id>#pronostico")`.
+- *`safeNext` conserva el ancla* (`url.hash`): sin eso el login volvía a la página pero no a `#pronostico`. Sigue
+  siendo una ruta interna (no cambia lo que se rechaza).
+- *Calendario (D8), desvío*: la línea "Pronosticá: ..." entra **solo al crear** el evento (Google y Microsoft) y en
+  el `.ics`, no "al crear o actualizar". La descripción y el cuerpo son del usuario desde que se creó el evento
+  (`docs/17` D3: el PATCH solo manda título, horario y sede), así que una actualización no puede reescribirlos.
+  Tampoco se agrega al adoptar o restaurar un evento existente (mismo PATCH). Con `PRODE_AMIGOS=off` o sin
+  `PUBLIC_APP_URL` no hay línea. Se pasa por `ctx.pronostico` de `CalendarClient.create`.
+- *Reconciliación*: no cambia. `markOutdatedEvents` y `upToDate` comparan fecha, estado y sede, nunca la
+  descripción; un test confirma que un evento sin la línea no se reescribe ni pasa a `needs_update`.
+- *La línea aparece en todo evento nuevo*, también en partidos de competencias no destacadas (donde la isla no
+  muestra nada). No se condicionó: el calendario no sabe si el partido es adoptable y no se quiso sumar una consulta.
+- *Caché del HTML*: sin cambios en `cache-publico`. La sección va igual con y sin sesión (un E2E compara el
+  `<section id="pronostico">` de ambas respuestas) y el HTML cacheado no trae datos del usuario. El interruptor se
+  lee del entorno, así que `off` rige tras un deploy (nuevo `__BUILD_ID__`).
+- *E2E*: escenario `prode-partido` en `scripts/e2e-server.mjs` (competencia destacada e inactiva `pp-liga`, partido
+  `partido-prode`, compartido entre usuarios; cada uno pronostica lo suyo).

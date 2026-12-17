@@ -155,7 +155,7 @@ test("el diálogo de eliminar cuenta se cierra con Cancelar y no borra nada", as
 test("un fallo de auth se informa y permite reintentar sin persistir un falso fallo del partido", async ({ page }, info) => {
   await login(page, info, "errors");
   await page.goto("/partidos/superclasico");
-  await expect(page.locator("astro-island[ssr]")).toHaveCount(0);
+  await ready(page, page.getByRole("button", { name: "Agregar al calendario", exact: true }));
   await page.getByRole("button", { name: "Agregar al calendario", exact: true }).click();
   await expect(page.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
   await expect(page.getByText("Hay que volver a conectar el calendario", { exact: true })).toBeVisible();
