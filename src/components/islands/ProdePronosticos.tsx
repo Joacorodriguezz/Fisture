@@ -8,7 +8,7 @@ interface Pronostico {
   pasa: Lado | null;
 }
 
-interface Partido {
+export interface Partido {
   id: string;
   // 'liga': partido adoptado por un pronóstico; no pide quién pasa (docs/41 D2)
   fase: string | null;
@@ -34,9 +34,14 @@ interface PuntosPartido {
   acierto: boolean;
 }
 
-interface Aviso {
+export interface Aviso {
   tipo: "ok" | "error";
   texto: string;
+}
+
+// Invitado sin cuenta (docs/41 D10): en vez del PUT, el pronóstico se anota donde diga `anotar` (el borrador local)
+export interface ModoInvitado {
+  anotar: (partido: Partido, pronostico: Pronostico) => Aviso;
 }
 
 // Pronósticos del prode: GET /api/prode/partidos (curados y de liga), PUT /api/prode/pronosticos y puntos de GET /api/prode/mis-puntos.
@@ -125,7 +130,7 @@ export default function ProdePronosticos() {
   );
 }
 
-function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: number; puntos?: PuntosPartido }) {
+export function TarjetaPartido({ partido, ahora, puntos, invitado }: { partido: Partido; ahora: number; puntos?: PuntosPartido; invitado?: ModoInvitado }) {
   const [guardado, setGuardado] = useState(partido.pronostico);
   const [local, setLocal] = useState(partido.pronostico ? String(partido.pronostico.homeGoals) : "");
   const [visitante, setVisitante] = useState(partido.pronostico ? String(partido.pronostico.awayGoals) : "");
@@ -153,6 +158,13 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
     const pasaEnviado = !esLiga && homeGoals === awayGoals ? pasa : null;
     if (!esLiga && homeGoals === awayGoals && pasaEnviado === null) {
       setMensaje({ tipo: "error", texto: mensajeDeError(400, "falta_quien_pasa") });
+      return;
+    }
+    if (invitado) {
+      const nuevo = { homeGoals, awayGoals, pasa: pasaEnviado };
+      const resultado = invitado.anotar(partido, nuevo);
+      if (resultado.tipo === "ok") setGuardado(nuevo);
+      setMensaje(resultado);
       return;
     }
     setOcupado(true);
@@ -257,7 +269,7 @@ function TarjetaPartido({ partido, ahora, puntos }: { partido: Partido; ahora: n
         </span>
         {editable && (
           <button type="submit" className="tb-boton tb-boton--primario" disabled={ocupado || sinCambios || sinElegir} style={boton}>
-            {ocupado ? "Guardando…" : guardado ? "Cambiar" : "Guardar"}
+            {ocupado ? "Guardando…" : guardado ? "Cambiar" : invitado ? "Anotar" : "Guardar"}
           </button>
         )}
       </div>

@@ -3,12 +3,18 @@ import Layout from "../../../layouts/Layout.astro";
 import Volanta from "../../../components/tribuna/Volanta.astro";
 import Titular from "../../../components/tribuna/Titular.astro";
 import ProdeUnirse from "../../../components/islands/ProdeUnirse";
+import ProdeInvitacion from "../../../components/islands/ProdeInvitacion";
 import { loginHref } from "../../../lib/auth/guards";
+import { prodeAmigosHabilitado } from "../../../lib/prode/puntos";
 
 const { codigo } = Astro.params;
 const user = Astro.locals.user;
-if (!user) {
-  return Astro.redirect(loginHref(`/prode/unirse/${codigo}`));
+const destino = `/prode/unirse/${codigo}`;
+// Sin sesión se ve la invitación y se pronostica en el navegador (docs/41 D10). Con PRODE_AMIGOS=off, como antes:
+// directo al login.
+const invitado = !user && prodeAmigosHabilitado(Astro.locals.runtime.env);
+if (!user && !invitado) {
+  return Astro.redirect(loginHref(destino));
 }
 ---
 
@@ -18,6 +24,8 @@ if (!user) {
       <Volanta tono="tinta">Prode</Volanta>
       <Titular nivel="1">INVITACIÓN</Titular>
     </div>
-    <ProdeUnirse client:load codigo={codigo ?? ""} />
+    {invitado
+      ? <ProdeInvitacion client:load codigo={codigo ?? ""} login={loginHref(destino)} />
+      : <ProdeUnirse client:load codigo={codigo ?? ""} />}
   </div>
 </Layout>
