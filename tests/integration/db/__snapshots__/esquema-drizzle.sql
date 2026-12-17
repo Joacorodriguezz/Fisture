@@ -228,7 +228,8 @@ CREATE TABLE `users` (
 	`calendar_reconciled_at` integer,
 	`calendar_auth_status` text DEFAULT 'ok' NOT NULL,
 	`onboarded_at` integer,
-	`display_name` text
+	`display_name` text,
+	`signup_source` text
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);--> statement-breakpoint
