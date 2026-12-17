@@ -22,6 +22,8 @@ export const POLICIES = {
   // Unirse a un grupo del prode: acota el barrido de códigos de invitación
   prode_unirse: { limit: 10, windowSec: 600, scope: "user" },
   prode_unirse_ip: { limit: 30, windowSec: 600, scope: "ip" },
+  // Invitación pública del prode (sin sesión): lectura de D1 por IP, con margen para una red compartida
+  prode_invitacion_ip: { limit: 60, windowSec: 600, scope: "ip" },
   // Crear grupos del prode: 10 por hora por usuario (coincide con el tope de grupos por dueño) y 30 por IP
   prode_grupo_crear: { limit: 10, windowSec: 3600, scope: "user" },
   prode_grupo_crear_ip: { limit: 30, windowSec: 3600, scope: "ip" },

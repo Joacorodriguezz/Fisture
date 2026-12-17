@@ -1,7 +1,7 @@
 // Pronósticos del prode: un marcador por usuario y partido, editable hasta el inicio.
 // El cierre se decide siempre con la hora del servidor (cierraPronostico, horario.ts): el cuerpo del
 // pedido nunca trae la hora, así un formulario enviado tarde se rechaza aunque se haya abierto a tiempo.
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { leagues, leagueTeams, matches, prodeGroupLeagues, prodeGroupMembers, prodeMatches, prodePredictions, teams, userTeams } from "../../../drizzle/schema";
 import type { Database } from "../db";
@@ -181,8 +181,6 @@ export async function listarPronosticos(db: Database, userId: string, ahora: Dat
 // destacadas de los grupos del usuario y de los equipos que sigue, tengan o no fila en prode_matches. Los que
 // ya adoptó otro usuario también entran, siempre que no estén cerrados ni excluidos. Una consulta, tope 60.
 async function partidosDeLiga(db: Database, userId: string, ahora: Date): Promise<PartidoConPronostico[]> {
-  const local = alias(teams, "local");
-  const visitante = alias(teams, "visitante");
   const ligasDeGrupos = db
     .select({ id: prodeGroupLeagues.leagueId })
     .from(prodeGroupLeagues)
@@ -193,6 +191,19 @@ async function partidosDeLiga(db: Database, userId: string, ahora: Date): Promis
     .from(userTeams)
     .innerJoin(leagueTeams, eq(leagueTeams.teamId, userTeams.teamId))
     .where(eq(userTeams.userId, userId));
+  return partidosDeLigaEn(db, ahora, or(inArray(matches.leagueId, ligasDeGrupos), inArray(matches.leagueId, ligasSeguidas))!);
+}
+
+// Partidos que se ofrecen a quien llega con un código de invitación y todavía no tiene cuenta (docs/41 D10): los
+// de las competencias del grupo, con las mismas reglas que partidosDeLiga y sin pronóstico propio.
+export async function partidosDeInvitacion(db: Database, groupId: string, ahora: Date): Promise<PartidoConPronostico[]> {
+  const ligasDelGrupo = db.select({ id: prodeGroupLeagues.leagueId }).from(prodeGroupLeagues).where(eq(prodeGroupLeagues.groupId, groupId));
+  return partidosDeLigaEn(db, ahora, inArray(matches.leagueId, ligasDelGrupo));
+}
+
+async function partidosDeLigaEn(db: Database, ahora: Date, ligas: SQL): Promise<PartidoConPronostico[]> {
+  const local = alias(teams, "local");
+  const visitante = alias(teams, "visitante");
   const filas = await db
     .select({
       id: matches.id,
@@ -216,7 +227,7 @@ async function partidosDeLiga(db: Database, userId: string, ahora: Date): Promis
         gt(matches.dateTime, ahora),
         lte(matches.dateTime, new Date(ahora.getTime() + VENTANA_LIGA_MS)),
         or(isNull(prodeMatches.matchId), and(eq(prodeMatches.fase, FASE_LIGA), isNull(prodeMatches.closedAt), isNull(prodeMatches.excludedAt))),
-        or(inArray(matches.leagueId, ligasDeGrupos), inArray(matches.leagueId, ligasSeguidas))
+        ligas
       )
     )
     .orderBy(asc(matches.dateTime))

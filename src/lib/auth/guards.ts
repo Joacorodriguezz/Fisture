@@ -4,7 +4,7 @@
 const PAGINAS_PROTEGIDAS = ["/cuenta"];
 
 // APIs que no requieren sesión de usuario (tienen su propia autenticación o son de lectura pública)
-const APIS_PUBLICAS = ["/api/auth", "/api/admin", "/api/health", "/api/equipos/buscar"];
+const APIS_PUBLICAS = ["/api/auth", "/api/admin", "/api/health", "/api/equipos/buscar", "/api/prode/invitacion"];
 
 function coincide(pathname: string, prefijos: string[]): boolean {
   return prefijos.some((p) => pathname === p || pathname.startsWith(p + "/"));

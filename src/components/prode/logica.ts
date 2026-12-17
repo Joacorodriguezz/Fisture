@@ -1,5 +1,6 @@
 // Lógica pura de la UI del prode (sin React ni DOM), para poder probarla en Vitest.
 import { estadoSinEmpezar, horarioArgentino } from "../../lib/prode/horario";
+import { MAX_ENVIO, type ResultadoEnvio } from "../../lib/prode/borrador";
 
 // Igual a GOLES_MAX de lib/prode/pronosticos.ts (no se importa: arrastraría la base al bundle del cliente)
 export const GOLES_MAX = 20;
@@ -290,4 +291,20 @@ export function textoJugado({ resultado, puntos, tienePronostico, pasaNombre }: 
     partes.push(`Sumaste ${puntos.total} ${puntos.total === 1 ? "punto" : "puntos"}${detalle ? ` (${detalle})` : ""}.`);
   }
   return partes.join(" ");
+}
+
+// Qué se le cuenta a quien vuelve del login con un borrador (docs/41 D10): lo guardado, cada partido que no se pudo
+// guardar y, si quedó algo sin enviar, por qué y qué hacer.
+export function textoResumenEnvio(r: ResultadoEnvio): { titulo: string; noGuardados: string[]; aviso: string | null } {
+  const n = r.guardados.length;
+  const titulo = n === 0 ? "No se guardó ningún pronóstico." : `Guardamos ${n} ${n === 1 ? "pronóstico" : "pronósticos"}.`;
+  const noGuardados = r.noGuardados.map((x) => `${x.entrada.titulo}: ${x.motivo === "cerrado" ? "cerró antes de que entraras" : "no se pudo guardar"}.`);
+  let aviso: string | null = null;
+  if (r.pendientes > 0) {
+    const cuantos = `${r.pendientes} ${r.pendientes === 1 ? "pronóstico quedó" : "pronósticos quedaron"}`;
+    if (r.sesionVencida) aviso = `Tu sesión venció: ${cuantos} sin enviar. Volvé a iniciar sesión desde esta invitación.`;
+    else if (r.excedido) aviso = `Mandamos los primeros ${MAX_ENVIO}; ${cuantos} sin enviar. Volvé a abrir esta invitación en un minuto para mandar el resto.`;
+    else aviso = `${cuantos} sin enviar (conexión o demasiados pedidos). Volvé a abrir esta invitación en un minuto para reintentar.`;
+  }
+  return { titulo, noGuardados, aviso };
 }
