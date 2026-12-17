@@ -157,7 +157,11 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
         });
 
         if (decision === "crear") {
-          userId = await crearUsuarioConIdentidad(env, db, perfil, tokens, { calendario });
+          userId = await crearUsuarioConIdentidad(env, db, perfil, tokens, {
+            calendario,
+            // `next` ya se validó al iniciar el login; safeNext lo vuelve a normalizar
+            origen: safeNext(next)?.startsWith("/prode/unirse/") ? "invitacion" : null,
+          });
         } else if (decision === "vincular" && cuenta && !(await buscarIdentidadDeUsuario(db, cuenta.id, provider))) {
           userId = cuenta.id;
           await agregarIdentidad(env, db, userId, perfil, tokens, undefined, { calendario });
