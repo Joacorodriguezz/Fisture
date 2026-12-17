@@ -374,3 +374,30 @@ export async function quitarIntegrante(
   ]);
   return "ok";
 }
+
+export interface InvitacionPublica {
+  id: string;
+  nombre: string;
+  premio: string | null;
+  // Nombres de las competencias destacadas del grupo
+  ligas: string[];
+}
+
+// Lo que se le muestra a quien llega sin cuenta con un código (docs/41 D10): nombre, premio y competencias, nunca
+// integrantes ni ids de usuario. null si el código no existe (o no tiene el formato): el mismo resultado para ambos.
+export async function invitacionPublica(db: Database, codigo: unknown): Promise<InvitacionPublica | null> {
+  if (!codigoValido(codigo)) return null;
+  const [grupo] = await db
+    .select({ id: prodeGroups.id, nombre: prodeGroups.name, premio: prodeGroups.prize })
+    .from(prodeGroups)
+    .where(eq(prodeGroups.inviteCode, codigo))
+    .limit(1);
+  if (!grupo) return null;
+  const ligas = await db
+    .select({ name: leagues.name })
+    .from(prodeGroupLeagues)
+    .innerJoin(leagues, eq(leagues.id, prodeGroupLeagues.leagueId))
+    .where(and(eq(prodeGroupLeagues.groupId, grupo.id), eq(leagues.isFeatured, true)))
+    .orderBy(asc(leagues.name));
+  return { ...grupo, ligas: ligas.map((l) => l.name) };
+}
