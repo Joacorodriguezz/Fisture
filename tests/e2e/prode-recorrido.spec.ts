@@ -149,6 +149,24 @@ test("prode: crea un grupo, muestra la invitación y otro usuario se une con el 
   await expect(page.getByRole("heading", { name: "Integrantes (2)" })).toBeVisible();
 });
 
+test("prode: crea un grupo con una competencia y un premio, y los ve en el detalle", async ({ page }, info) => {
+  await conSesion(page, idDueno(info));
+  await page.goto("/prode/grupos");
+  await page.getByLabel("Nuevo grupo").fill(`Con liga ${info.project.name}`);
+  await page.getByLabel("Premio (opcional)").fill("Una pizza para el campeón");
+  const liga = page.getByRole("checkbox", { name: "Liga E2E" });
+  await expect(liga).toBeVisible();
+  await liga.check();
+  await sinScrollHorizontal(page);
+  await page.getByRole("button", { name: "Crear grupo" }).click();
+
+  await expect(page).toHaveURL(/\/prode\/grupos\/[^/]+$/);
+  await expect(page.getByText("Premio: Una pizza para el campeón")).toBeVisible();
+  await expect(page.getByText("Competencias: Liga E2E.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Editar grupo" })).toBeVisible();
+  await sinScrollHorizontal(page);
+});
+
 test("prode: el ranking general y el del grupo muestran nombre, posición y puntos", async ({ page }, info) => {
   const nombre = `Dueño ${idDueno(info)}`;
   await conSesion(page, idDueno(info));

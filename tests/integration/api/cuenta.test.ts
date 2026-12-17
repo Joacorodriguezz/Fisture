@@ -341,6 +341,27 @@ describe("DELETE /api/cuenta", () => {
       expect(filas).toMatchObject({ users: 1, prodeGroupMembers: 3, prodeGroupsTransferidos: 1, prodeGroups: 1 });
     });
 
+    it("G6: un grupo con ligas se transfiere con sus ligas, y uno que queda vacío se borra con ellas (cascada)", async () => {
+      const liga = (groupId: string) => t.DB.prepare("INSERT INTO prode_group_leagues (group_id, league_id) VALUES (?, 'test-league')").bind(groupId).run();
+      const ligasDe = async (groupId: string) =>
+        (await t.DB.prepare("SELECT league_id FROM prode_group_leagues WHERE group_id = ?").bind(groupId).all<{ league_id: string }>()).results.length;
+      await grupo("gt", "user-1");
+      await integrante("gt", "user-1", 100);
+      await integrante("gt", "user-2", 200);
+      await liga("gt");
+      await grupo("gv", "user-1");
+      await integrante("gv", "user-1", 100);
+      await liga("gv");
+
+      const res = await llamar();
+
+      expect(res.status).toBe(200);
+      expect(await dueno("gt")).toBe("user-2");
+      expect(await ligasDe("gt")).toBe(1);
+      expect(await dueno("gv")).toBeNull();
+      expect(await ligasDe("gv")).toBe(0);
+    });
+
     it("G5: la FK no deja borrar al dueño de un grupo sin transferirlo antes (RESTRICT)", async () => {
       await grupo("g5", "user-1");
       await integrante("g5", "user-1", 100);
