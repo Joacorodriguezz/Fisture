@@ -93,6 +93,13 @@ export function safeNext(raw: string | null | undefined): string | null {
   return url.pathname + url.search + url.hash;
 }
 
+// Inicio de "Conectar calendario" (docs/41 D6), con la página a la que volver. Solo proveedores conocidos
+export function conectarCalendarioHref(provider: string, next?: string | null): string {
+  const proveedor = provider === "microsoft" ? "microsoft" : "google";
+  const destino = safeNext(next);
+  return `/api/auth/calendario/${proveedor}${destino ? `?next=${encodeURIComponent(destino)}` : ""}`;
+}
+
 // URL de login que recuerda a dónde volver (si el destino es seguro)
 export function loginHref(next?: string | null): string {
   const destino = safeNext(next);

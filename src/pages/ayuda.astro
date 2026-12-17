@@ -13,7 +13,12 @@ const preguntas: { pregunta: string; respuesta: string }[] = [
   {
     pregunta: "¿Qué permisos pide Fisture y por qué?",
     respuesta:
-      "Te pide permiso para crear, actualizar y borrar eventos en tu calendario de Google (calendar.events) u Outlook (Calendars.ReadWrite). Sin ese permiso no podría agregar los partidos ni corregirlos cuando cambia el horario. No lee tus mails ni tus contactos. Para avisarte si un partido se superpone con algo que ya tenés agendado mira si hay eventos a esa hora, pero no guarda sus títulos.",
+      "Para iniciar sesión, solo tu nombre y tu email. Para agregar partidos, te pide permiso aparte para crear, actualizar y borrar eventos en tu calendario de Google (calendar.events) u Outlook (Calendars.ReadWrite). Sin ese permiso no podría agregar los partidos ni corregirlos cuando cambia el horario. No lee tus mails ni tus contactos. Para avisarte si un partido se superpone con algo que ya tenés agendado mira si hay eventos a esa hora, pero no guarda sus títulos.",
+  },
+  {
+    pregunta: "¿Iniciar sesión le da acceso a mi calendario?",
+    respuesta:
+      "No. Al iniciar sesión con Google o Microsoft solo pedimos tu nombre y tu email. El acceso al calendario es un permiso aparte: lo pedimos cuando querés agregar un partido (o desde Cuenta, con «Conectar calendario»), y podés usar el prode sin darlo nunca.",
   },
   {
     pregunta: "¿Cómo se actualizan los horarios?",

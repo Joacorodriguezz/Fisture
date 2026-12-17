@@ -30,7 +30,8 @@ export const users = sqliteTable(
     // Última vez que el sync de calendarios atendió al usuario (epoch ms; NULL = nunca). Ordena la
     // rotación: el menos atendido va primero (docs/17 D4).
     calendarReconciledAt: integer("calendar_reconciled_at"),
-    // 'ok' | 'reauth_required': con 'reauth_required' el calendario perdió acceso y el sync lo salta
+    // 'ok' | 'reauth_required' | 'not_connected': con 'reauth_required' el calendario perdió acceso y el sync lo salta;
+    // 'not_connected' es el login liviano (docs/41 D6): nunca dio el permiso y el sync también lo salta
     // hasta que el usuario vuelva a iniciar sesión.
     calendarAuthStatus: text("calendar_auth_status").notNull().default("ok"),
     // Cuándo terminó (o salteó) el onboarding de /bienvenida. NULL = todavía no lo vio (docs/31 D13).

@@ -163,6 +163,23 @@ test("un fallo de auth se informa y permite reintentar sin persistir un falso fa
   await expect(page.getByRole("button", { name: "Agregar al calendario", exact: true })).toBeVisible();
 });
 
+// docs/41 D6: el login liviano no da acceso al calendario; se ofrece conectarlo en Cuenta y al agregar un partido
+test("sin calendario conectado: Cuenta y agregar un partido ofrecen conectarlo, sin llamar al proveedor", async ({ page }, info) => {
+  await login(page, info, "sin-calendario");
+  await page.goto("/cuenta");
+  await expect(page.getByText("No conectado", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Conectar calendario", exact: true })).toHaveAttribute("href", "/api/auth/calendario/google");
+
+  await page.goto("/partidos/superclasico");
+  await ready(page, page.getByRole("button", { name: "Agregar al calendario", exact: true }));
+  await page.getByRole("button", { name: "Agregar al calendario", exact: true }).click();
+  const conectar = page.getByRole("link", { name: "Conectar calendario", exact: true });
+  await expect(conectar).toBeVisible();
+  await expect(conectar).toHaveAttribute("href", "/api/auth/calendario/google?next=" + encodeURIComponent("/partidos/superclasico"));
+  // Sigue siendo "Agregar": no quedó un falso fallo del partido
+  await expect(page.getByRole("button", { name: "Agregar al calendario", exact: true })).toBeVisible();
+});
+
 test("agregar desde la lista de partidos responde al toque", async ({ page }, info) => {
   // En móvil la fila aplana la island con display: contents: tiene que hidratarse igual (regresión).
   await login(page, info, "list-add");

@@ -96,6 +96,7 @@ Hook `commit-msg` (`.githooks/`) valida tipo, longitud, puntuación y línea en 
 - La identidad de un login es `(provider, provider_id)` (`oauth_identities`), nunca el email (`docs/18-vinculacion-de-cuentas-tdd.md`). Los tokens son por identidad; `users.provider` es el calendario activo y el login no lo cambia.
 - Un login nuevo con el email de una cuenta existente da `email_en_uso` (mensaje genérico, sin revelar el proveedor de la otra cuenta) y se vincula a mano desde Configuración (`POST /api/auth/vincular/[provider]`). El auto-vínculo con ambos lados verificados existe pero está apagado (`AUTO_VINCULAR_EMAIL_VERIFICADO`). Microsoft se trata siempre como no verificado.
 - Antes de un release con la migración 0010: `npm run db:check-emails` (docs/23 §6).
+- Login liviano (`docs/41` D6): el login pide solo `openid email profile` (Microsoft suma `User.Read`); un usuario nuevo queda con `calendar_auth_status = 'not_connected'` y sin tokens. `registrarLogin` no toca tokens ni estado del calendario si el proveedor no otorgó el scope (`otorgaCalendario`). El calendario se conecta con `GET /api/auth/calendario/[provider]` (`intent: calendar`, desde `/cuenta` o al agregar un partido); con `not_connected`, agregar partidos y prender el auto-sync dan 409 `calendario_no_conectado`. `LOGIN_LIVIANO=off` tras un deploy vuelve al login con calendario.
 - `users.access_token`, `refresh_token`, `token_expires_at` y `provider_id` están deprecadas (doble escritura hasta el release N+1). Nunca leer tokens de `users` sin pasar por `getValidAccessToken`.
 
 ## Tokens OAuth

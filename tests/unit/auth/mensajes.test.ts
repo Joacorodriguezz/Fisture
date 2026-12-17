@@ -26,6 +26,21 @@ describe("mensajeErrorAuth", () => {
     expect(mensajeErrorAuth(codigo, "microsoft")).toEqual(expect.any(String));
   });
 
+  describe("conectar el calendario (docs/41 D6)", () => {
+    it.each(["calendario_identidad", "calendario_no_otorgado", "calendario_otro_proveedor", "calendario_no_conectado"])("%s tiene un mensaje", (codigo) => {
+      expect(mensajeErrorAuth(codigo, "google")).toEqual(expect.any(String));
+    });
+
+    it("calendario_identidad es genérico: no revela de quién es la cuenta ni el proveedor", () => {
+      expect(mensajeErrorAuth("calendario_identidad", "microsoft")).not.toMatch(/Google|Microsoft/);
+    });
+
+    it("calendario_otro_proveedor nombra el calendario activo y nunca texto libre de la URL", () => {
+      expect(mensajeErrorAuth("calendario_otro_proveedor", "google")).toContain("Google");
+      expect(mensajeErrorAuth("calendario_otro_proveedor", "<script>")).not.toContain("script");
+    });
+  });
+
   it("un código desconocido da null (la página usa su mensaje genérico)", () => {
     expect(mensajeErrorAuth("inventado", null)).toBeNull();
   });

@@ -18,8 +18,11 @@ import {
   crearIdentidadLegada,
   crearUsuarioConIdentidad,
   decidirVinculo,
+  loginLiviano,
   registrarLogin,
 } from "../../../../lib/auth/identity";
+import { users } from "../../../../../drizzle/schema";
+import { eq } from "drizzle-orm";
 
 // Quién es el usuario lo decide (provider, provider_id) y nunca el email (docs/18).
 // El email solo sirve para unir una cuenta nueva a una existente cuando ambos lados están verificados.
@@ -53,20 +56,60 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
 
   const { codeVerifier, next } = estado;
 
-  // Vincular exige la sesión vigente del mismo usuario que inició el intento (V-10)
-  if (estado.intent === "link") {
+  // Vincular y conectar el calendario exigen la sesión vigente del mismo usuario que inició el intento (V-10)
+  if (estado.intent === "link" || estado.intent === "calendar") {
     if (!locals.user) return redirect("/login?error=vinculo_sesion");
     if (locals.user.id !== estado.userId) return redirect("/cuenta?error=vinculo_sesion");
   }
 
   try {
-    const { perfil, tokens } = await obtenerIdentidad(env, provider, code, codeVerifier);
     const db = createDb(env.DB);
+    // Conectar el calendario de otro proveedor solo si no hay calendario conectado (no se cambia de proveedor con
+    // eventos creados). Se corta antes de gastar el código en el proveedor.
+    if (estado.intent === "calendar") {
+      const dueno = await buscarUsuario(db, estado.userId!);
+      if (dueno && provider !== dueno.provider && dueno.calendarAuthStatus !== "not_connected") {
+        locals.logger?.warn("oauth_identity_conflict", { provider, code: "calendario_otro_proveedor" });
+        return redirect(`/cuenta?error=calendario_otro_proveedor&proveedor=${dueno.provider}`);
+      }
+    }
+    const { perfil, tokens, otorgaCalendario, scopesInformados } = await obtenerIdentidad(env, provider, code, codeVerifier);
+    // Login liviano (docs/41 D6): sin permiso de calendario en este login no se tocan los tokens ni el estado del
+    // calendario. Con LOGIN_LIVIANO=off vale siempre, como antes de este cambio.
+    const calendario = !loginLiviano(env) || otorgaCalendario;
     // El proveedor de la URL es el del intento actual. Nunca el de la otra cuenta: no se revela (email_en_uso)
     const conflicto = (codigo: string, destino: string, proveedor?: string) => {
       locals.logger?.warn("oauth_identity_conflict", { provider, code: codigo });
       return redirect(`${destino}?error=${codigo}${proveedor ? `&proveedor=${proveedor}` : ""}`);
     };
+
+    // ---------- Conectar el calendario (docs/41 D6) ----------
+    if (estado.intent === "calendar") {
+      const userId = estado.userId!;
+      const dueno = await buscarUsuario(db, userId);
+      if (!dueno) return redirect("/login?error=vinculo_sesion");
+      // El usuario pudo destildar el calendario en la pantalla de consentimiento. Se corta antes de tocar identidades:
+      // si no, la identidad legada nacería con un access token sin calendario que taparía los tokens de users.*.
+      // Si el proveedor no informó scopes (no debería pasar) se confía en que lo pidió este mismo flujo
+      if (scopesInformados && !otorgaCalendario) return conflicto("calendario_no_otorgado", "/cuenta", provider);
+      // La identidad devuelta tiene que ser una de este usuario: nunca se crea ni se vincula nada acá
+      let identidad = await buscarIdentidad(db, provider, perfil.providerId);
+      if (!identidad) {
+        const legado = await buscarUsuarioLegado(db, provider, perfil.providerId);
+        if (legado?.id === userId) identidad = await crearIdentidadLegada(env, db, legado, perfil, tokens);
+      }
+      if (!identidad || identidad.userId !== userId) return conflicto("calendario_identidad", "/cuenta");
+
+      let activo = dueno;
+      if (provider !== dueno.provider) {
+        // Sin calendario conectado no hay eventos que quedarían huérfanos: el proveedor conectado pasa a ser el activo
+        await db.update(users).set({ provider, providerId: perfil.providerId }).where(eq(users.id, userId));
+        activo = { ...dueno, provider, providerId: perfil.providerId };
+      }
+      await registrarLogin(env, db, identidad, activo, perfil, tokens, { calendario: true });
+      locals.logger?.info("calendar_connected", { provider, cambioProveedor: provider !== dueno.provider });
+      return redirect(safeNext(next) ?? "/cuenta?calendario=conectado");
+    }
 
     // ---------- Vincular desde Configuración ----------
     if (estado.intent === "link") {
@@ -77,11 +120,11 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
       if (existente) {
         const dueno = await buscarUsuario(db, userId);
         if (!dueno) return redirect("/login?error=vinculo_sesion");
-        await registrarLogin(env, db, existente, dueno, perfil, tokens);
+        await registrarLogin(env, db, existente, dueno, perfil, tokens, { calendario });
       } else {
         // En esta versión hay una identidad por proveedor y usuario
         if (await buscarIdentidadDeUsuario(db, userId, provider)) return conflicto("proveedor_en_uso", "/cuenta", provider);
-        await agregarIdentidad(env, db, userId, perfil, tokens);
+        await agregarIdentidad(env, db, userId, perfil, tokens, undefined, { calendario });
       }
       return redirect(`/cuenta?vinculado=${provider}`);
     }
@@ -94,13 +137,13 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
       userId = identidad.userId;
       const dueno = await buscarUsuario(db, userId);
       if (!dueno) throw new Error("identity_without_user");
-      await registrarLogin(env, db, identidad, dueno, perfil, tokens);
+      await registrarLogin(env, db, identidad, dueno, perfil, tokens, { calendario });
     } else {
       const legado = await buscarUsuarioLegado(db, provider, perfil.providerId);
       if (legado) {
         userId = legado.id;
-        const creada = await crearIdentidadLegada(env, db, legado, perfil, tokens);
-        await registrarLogin(env, db, creada, legado, perfil, tokens);
+        const creada = await crearIdentidadLegada(env, db, legado, perfil, tokens, { calendario });
+        await registrarLogin(env, db, creada, legado, perfil, tokens, { calendario });
       } else {
         // Sin email no hay con qué decidir si ya existe una cuenta: no se crea nada
         if (!perfil.email) return conflicto("email_ausente", "/login", provider);
@@ -114,10 +157,10 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
         });
 
         if (decision === "crear") {
-          userId = await crearUsuarioConIdentidad(env, db, perfil, tokens);
+          userId = await crearUsuarioConIdentidad(env, db, perfil, tokens, { calendario });
         } else if (decision === "vincular" && cuenta && !(await buscarIdentidadDeUsuario(db, cuenta.id, provider))) {
           userId = cuenta.id;
-          await agregarIdentidad(env, db, userId, perfil, tokens);
+          await agregarIdentidad(env, db, userId, perfil, tokens, undefined, { calendario });
         } else {
           // Hay una cuenta con ese email y no se puede unir sola: no se abre sesión ni se toca nada
           return conflicto("email_en_uso", "/login");

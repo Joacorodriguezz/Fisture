@@ -5,6 +5,10 @@ import Titular from "../components/tribuna/Titular.astro";
 import Bajada from "../components/tribuna/Bajada.astro";
 import { safeNext } from "../lib/auth/guards";
 import { mensajeErrorAuth } from "../lib/auth/mensajes";
+import { loginLiviano } from "../lib/auth/identity";
+
+// Login liviano (docs/41 D6): entrar no da acceso al calendario, que se conecta aparte. LOGIN_LIVIANO=off vuelve al texto anterior
+const liviano = loginLiviano(Astro.locals.runtime.env);
 
 // A dónde volver después de loguearse (solo rutas internas seguras)
 const next = safeNext(Astro.url.searchParams.get("next"));
@@ -32,12 +36,12 @@ const opciones = [
   {
     href: `/api/auth/login/google${next ? `?next=${encodeURIComponent(next)}` : ""}`,
     label: "Google",
-    detalle: "Crea los eventos en tu Google Calendar automáticamente",
+    detalle: liviano ? "Entrá con tu cuenta de Google" : "Crea los eventos en tu Google Calendar automáticamente",
   },
   {
     href: `/api/auth/login/microsoft${next ? `?next=${encodeURIComponent(next)}` : ""}`,
     label: "Microsoft",
-    detalle: "Crea los eventos en Outlook automáticamente",
+    detalle: liviano ? "Entrá con tu cuenta de Microsoft" : "Crea los eventos en Outlook automáticamente",
   },
 ];
 ---
@@ -47,7 +51,7 @@ const opciones = [
     <a href={next ?? "/"} class="tb-volver"><span aria-hidden="true">←</span> Volver</a>
     <Volanta tono="tinta">Iniciá sesión</Volanta>
     <Titular nivel="1">ENTRÁ A LA CANCHA</Titular>
-    <Bajada>Usá la cuenta del calendario donde querés ver los partidos.</Bajada>
+    <Bajada>{liviano ? "Entrá con tu cuenta de Google o Microsoft." : "Usá la cuenta del calendario donde querés ver los partidos."}</Bajada>
 
     {error && (
       <div role="alert" style="background:var(--rojo-fondo);color:var(--on-rojo);padding:12px 16px;font:600 15px/20px var(--font-rotulo);letter-spacing:.02em">
@@ -57,7 +61,11 @@ const opciones = [
 
     <div class="tb-permiso">
       <b>Qué permiso te pedimos</b>
-      <span>Permiso para crear y editar eventos en tu calendario. Lo usamos solo para los partidos que vos elijas.</span>
+      {liviano ? (
+        <span>Solo tu nombre y tu email. Entrar no le da a FISTURE acceso a tu calendario: si querés agregar partidos, te pedimos ese permiso aparte, cuando lo necesites.</span>
+      ) : (
+        <span>Permiso para crear y editar eventos en tu calendario. Lo usamos solo para los partidos que vos elijas.</span>
+      )}
     </div>
 
     <p class="lg-legal" style="font:400 14px/19px var(--font-texto);color:var(--tinta-suave)">
