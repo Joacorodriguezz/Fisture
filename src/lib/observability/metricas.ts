@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import { matches, prodeMatches } from "../../../drizzle/schema";
 import type { Database } from "../db";
-import { FASES, esFase, type Fase } from "../prode/horario";
+import { FASES, FASE_LIGA, esFase, semanaFisture, type Fase } from "../prode/horario";
 import { enEsperaSql, goles90Local, goles90Visitante, pasaEfectivo } from "../prode/puntos";
 import { SOURCE_MANUAL } from "../prode/reglas";
 import { pronosticoAbiertoSql } from "../prode/pronosticos";
@@ -45,6 +45,22 @@ export interface MetricasProde {
   partidos: { abiertos: number; cerrados: number; conResultado: number };
   pronosticos: number;
   automatizacion: MetricasAutomatizacion;
+  // Prode entre amigos (docs/41 §3.4): grupos con competencias y actividad de la semana Fisture
+  amigos: MetricasAmigos;
+}
+
+/**
+ * Prode entre amigos (docs/41 §3.4). La semana es la Fisture (martes a lunes, hora argentina) y un pronóstico
+ * es "de la semana" por el inicio de su partido, igual que la tabla del grupo. `gruposActivos`: grupos con
+ * competencias con al menos 3 integrantes que pronosticaron esa semana.
+ */
+export interface MetricasAmigos {
+  gruposConCompetencias: number;
+  gruposActivos: number;
+  medianaIntegrantesActivos: number;
+  semana: { personas: number; tambienSemanaAnterior: number };
+  // Altas cuyo primer login llegó con `next` a /prode/unirse (users.signup_source = 'invitacion')
+  altasPorInvitacion: { total: number; ultimos7Dias: number };
 }
 
 /**
@@ -58,6 +74,9 @@ export interface MetricasAutomatizacion {
   corregidos: number;
   enEspera: number;
   excluidos: number;
+  // Partidos `liga` (docs/41 D2), aparte: los números de arriba son solo de los cruces de eliminatoria.
+  // adoptados: sin contar los excluidos por el admin; enEspera: misma regla que arriba
+  liga: { adoptados: number; enEspera: number };
 }
 
 // Las métricas del piloto cuentan solo los cruces de eliminatoria: los partidos `liga` (docs/41 D2) quedan afuera
@@ -90,12 +109,66 @@ async function getMetricasAutomatizacion(db: Database, auto: boolean, ahora: num
     FROM ${prodeMatches} JOIN ${matches} ON ${matches.id} = ${prodeMatches.matchId}
     WHERE ${matches.source} IS NOT ${SOURCE_MANUAL} AND ${matches.status} = 'finished' AND ${prodeMatches.fase} IN (${EN_FASES})
   `);
+  const [l] = await db.all<Record<string, number | null>>(sql`
+    SELECT
+      SUM(${prodeMatches.excludedAt} IS NULL) AS adoptados,
+      SUM(${enEsperaSql(auto, ahora)}) AS enEspera
+    FROM ${prodeMatches} JOIN ${matches} ON ${matches.id} = ${prodeMatches.matchId}
+    WHERE ${prodeMatches.fase} = ${FASE_LIGA}
+  `);
   return {
     automaticos: { A: Number(f.reglaA ?? 0), B: Number(f.reglaB ?? 0) },
     manuales: Number(f.manuales ?? 0),
     corregidos: Number(f.corregidos ?? 0),
     enEspera: Number(f.enEspera ?? 0),
     excluidos: Number(f.excluidos ?? 0),
+    liga: { adoptados: Number(l.adoptados ?? 0), enEspera: Number(l.enEspera ?? 0) },
+  };
+}
+
+const mediana = (valores: number[]): number => {
+  if (valores.length === 0) return 0;
+  const orden = [...valores].sort((a, b) => a - b);
+  const m = Math.floor(orden.length / 2);
+  return orden.length % 2 ? orden[m] : (orden[m - 1] + orden[m]) / 2;
+};
+
+// Dos consultas: los escalares (semana, grupos, altas) y las cantidades de integrantes activos de cada grupo activo
+// (solo números, para la mediana; la mediana se calcula acá porque SQLite no la trae)
+async function getMetricasAmigos(db: Database, ahora: number): Promise<MetricasAmigos> {
+  const actual = semanaFisture(ahora);
+  const anterior = semanaFisture(actual.desde - 1);
+  // matches.date_time está en segundos
+  const desde = Math.floor(actual.desde / 1000);
+  const hasta = Math.floor(actual.hasta / 1000);
+  const desdeAnterior = Math.floor(anterior.desde / 1000);
+  // (persona, semana) distintas: esta = 1, anterior = 0
+  const pronosticaron = sql`
+    SELECT DISTINCT p.user_id AS u, CASE WHEN m.date_time >= ${desde} THEN 1 ELSE 0 END AS actual
+    FROM prode_predictions p JOIN matches m ON m.id = p.match_id JOIN prode_matches pm ON pm.match_id = p.match_id
+    WHERE m.date_time >= ${desdeAnterior} AND m.date_time < ${hasta}`;
+  const [fila] = await db.all<Record<string, number | null>>(sql`
+    WITH pw AS (${pronosticaron})
+    SELECT
+      (SELECT COUNT(DISTINCT group_id) FROM prode_group_leagues) AS conCompetencias,
+      (SELECT COUNT(*) FROM pw WHERE actual = 1) AS personas,
+      (SELECT COUNT(*) FROM pw a WHERE a.actual = 1 AND EXISTS (SELECT 1 FROM pw b WHERE b.u = a.u AND b.actual = 0)) AS tambien,
+      (SELECT COUNT(*) FROM users WHERE signup_source = 'invitacion') AS altas,
+      (SELECT COUNT(*) FROM users WHERE signup_source = 'invitacion' AND created_at >= ${Math.floor(ahora / 1000) - 7 * DIA_S}) AS altas7
+  `);
+  const activos = await db.all<{ n: number }>(sql`
+    WITH pw AS (${pronosticaron})
+    SELECT COUNT(*) AS n FROM prode_group_members gm
+    WHERE gm.user_id IN (SELECT u FROM pw WHERE actual = 1)
+      AND gm.group_id IN (SELECT group_id FROM prode_group_leagues)
+    GROUP BY gm.group_id HAVING COUNT(*) >= 3
+  `);
+  return {
+    gruposConCompetencias: Number(fila.conCompetencias),
+    gruposActivos: activos.length,
+    medianaIntegrantesActivos: mediana(activos.map((a) => Number(a.n))),
+    semana: { personas: Number(fila.personas), tambienSemanaAnterior: Number(fila.tambien) },
+    altasPorInvitacion: { total: Number(fila.altas), ultimos7Dias: Number(fila.altas7) },
   };
 }
 
@@ -144,6 +217,7 @@ async function getMetricasProde(db: Database, auto: boolean, ahora: number): Pro
     partidos: { abiertos: Number(fila.abiertos), cerrados: Number(fila.totalPartidos) - Number(fila.abiertos), conResultado: Number(fila.conResultado) },
     pronosticos: Number(fila.pronosticos),
     automatizacion: await getMetricasAutomatizacion(db, auto, ahora),
+    amigos: await getMetricasAmigos(db, ahora),
   };
 }
 
