@@ -39,6 +39,8 @@ export const users = sqliteTable(
     // Nombre visible del prode (posiciones y grupos). NULL = no lo eligió. Validado por
     // lib/prode/nombre-visible.ts; nunca se loguea.
     displayName: text("display_name"),
+    // Cómo llegó el alta: 'invitacion' (primer login con next a /prode/unirse, docs/41 §3.4) o NULL. Solo se escribe al crear
+    signupSource: text("signup_source"),
   },
   (table) => ({
     calendarReconciledIdx: index("idx_users_calendar_reconciled").on(table.calendarReconciledAt),

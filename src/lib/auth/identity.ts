@@ -164,7 +164,7 @@ export async function crearUsuarioConIdentidad(
   db: Database,
   perfil: PerfilIdentidad,
   tokensRecibidos: TokensProveedor,
-  { calendario = true }: { calendario?: boolean } = {}
+  { calendario = true, origen = null }: { calendario?: boolean; origen?: "invitacion" | null } = {}
 ): Promise<string> {
   const tokens = calendario ? tokensRecibidos : SIN_TOKENS;
   const userId = crypto.randomUUID();
@@ -180,6 +180,8 @@ export async function crearUsuarioConIdentidad(
       provider: perfil.provider,
       providerId: perfil.providerId,
       ...(calendario ? {} : { calendarAuthStatus: "not_connected" }),
+      // Alta por un link de invitación del prode (docs/41 §3.4): solo una métrica agregada
+      ...(origen ? { signupSource: origen } : {}),
       ...filaUsuario,
     }),
     db.insert(oauthIdentities).values(identidad),

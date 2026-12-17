@@ -14,7 +14,14 @@ const PRODE_CERO = {
   integrantesPorGrupo: { promedio: 0, maximo: 0 },
   partidos: { abiertos: 0, cerrados: 0, conResultado: 0 },
   pronosticos: 0,
-  automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0 },
+  automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0, liga: { adoptados: 0, enEspera: 0 } },
+  amigos: {
+    gruposConCompetencias: 0,
+    gruposActivos: 0,
+    medianaIntegrantesActivos: 0,
+    semana: { personas: 0, tambienSemanaAnterior: 0 },
+    altasPorInvitacion: { total: 0, ultimos7Dias: 0 },
+  },
 };
 
 describe("getMetricas", () => {
@@ -108,7 +115,9 @@ describe("getMetricas", () => {
       partidos: { abiertos: 1, cerrados: 2, conResultado: 2 },
       pronosticos: 6,
       // El cruce manual y los que no terminaron no entran; pm-sem es adoptado, terminado y corregido a mano
-      automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 1, corregidos: 0, enEspera: 1, excluidos: 0 },
+      automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 1, corregidos: 0, enEspera: 1, excluidos: 0, liga: { adoptados: 0, enEspera: 0 } },
+      // Sin grupos con competencias; los tres pronosticaron en la semana (los partidos son de esta semana Fisture)
+      amigos: { ...PRODE_CERO.amigos, semana: { personas: 3, tambienSemanaAnterior: 0 } },
     });
     const json = JSON.stringify(prode);
     for (const dato of [user.id, other.id, "user-3", "g1", "Los pibes", "AAAA", "Ana", "eva@example.test"]) expect(json).not.toContain(dato);
@@ -135,7 +144,7 @@ describe("getMetricas", () => {
     expect(prode.pronosticos).toBe(1);
     expect(prode.participantesPorFase).toEqual({ octavos: 0, cuartos: 1, semifinal: 0, final: 0 });
     expect(prode.partidos).toEqual({ abiertos: 1, cerrados: 0, conResultado: 0 });
-    expect(prode.automatizacion).toEqual({ automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0 });
+    expect(prode.automatizacion).toEqual({ automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0, liga: { adoptados: 2, enEspera: 0 } });
   });
 
   it("cuenta como abiertos solo los partidos que todavía admiten pronósticos", async () => {
@@ -196,7 +205,7 @@ describe("getMetricas", () => {
       await t.db.insert(prodeMatches).values({ matchId: id, fase: "octavos", createdAt: AHORA, ...vinculo });
     }
     const { prode } = await getMetricas(t.db, AHORA.getTime());
-    expect(prode.automatizacion).toEqual({ automaticos: { A: 2, B: 1 }, manuales: 7, corregidos: 4, enEspera: 3, excluidos: 1 });
+    expect(prode.automatizacion).toEqual({ automaticos: { A: 2, B: 1 }, manuales: 7, corregidos: 4, enEspera: 3, excluidos: 1, liga: { adoptados: 0, enEspera: 0 } });
     // Con el automático apagado nada es automático y lo que dependía de él pasa a espera
     expect((await getMetricas(t.db, AHORA.getTime(), false)).prode.automatizacion).toMatchObject({ automaticos: { A: 0, B: 0 }, enEspera: 7, corregidos: 4 });
     const json = JSON.stringify(prode.automatizacion);

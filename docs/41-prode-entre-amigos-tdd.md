@@ -594,3 +594,34 @@ Desvíos respecto del diseño, por paso (se completa a medida que se implementa)
   `sin-calendario` (usuario `not_connected` sembrado; el E2E no pasa por OAuth).
 - *Pendiente*: probar a mano con cuentas reales la respuesta de `scope` de Microsoft (mayúsculas, prefijo) y que un
   usuario Google con calendario previo recibe `calendar.events` con `include_granted_scopes` sin ver el consentimiento.
+
+**Paso 8 (privacidad, términos, métricas y docs)**
+
+- *Altas por invitación (§3.4)*: no había forma de saberlo, así que se guarda lo mínimo: columna nullable
+  `users.signup_source` (migración **0025**, solo aditiva, sin backfill). El callback la escribe con `'invitacion'`
+  únicamente cuando **crea** la cuenta y el `next` (ya normalizado por `safeNext`) empieza con `/prode/unirse/`; no
+  cambia en logins posteriores. Descartado: inferirlo de `prode_group_members.joined_at` cerca de `created_at` (adivina) y
+  un contador en KV (no se puede cruzar con nada). No sale con ids: solo `altasPorInvitacion {total, ultimos7Dias}`.
+- *Métricas*: `metricas.prode.amigos` (`gruposConCompetencias`, `gruposActivos`, `medianaIntegrantesActivos`,
+  `semana {personas, tambienSemanaAnterior}`, `altasPorInvitacion`) y `automatizacion.liga {adoptados, enEspera}`. Una
+  persona es "de la semana" si pronosticó un partido cuyo **inicio** cae en la semana Fisture (`semanaFisture`), como la
+  tabla del grupo, no por cuándo cargó el pronóstico. Un grupo es activo si tiene competencias (los del piloto no entran) y
+  al menos 3 integrantes con pronóstico en la semana actual. La mediana se calcula en JS sobre los conteos de los grupos
+  activos (solo enteros). Costo: dos consultas nuevas para `amigos` y una para `liga`; sin N+1. `automatizacion` de
+  arriba sigue siendo solo de eliminatoria (los `liga` van aparte en `liga`, no sumados). `adoptados` no cuenta los
+  excluidos. `calendariosNoConectados` ya existía (paso 6).
+- *Borrado de cuenta (D13)*: sin cambios de código. Un test nuevo fija que se llevan los pronósticos (también `liga`) y
+  que los de otros quedan, y una regla: toda FK a `users` es `CASCADE` salvo `prode_groups.owner_id` (que
+  `deleteAccount` transfiere). La FK de `prode_group_leagues` ya era `ON DELETE CASCADE` y D1 tiene las claves foráneas
+  activas (el test G5 de RESTRICT lo prueba).
+- *Textos legales*: `/privacidad` suma la sección 4 "Prode y grupos con amigos" (lo que ven los integrantes, cuándo se ven
+  los pronósticos, grupos privados por enlace, el administrador, qué se borra) y menciona el prode en datos, usos y
+  conservación; las secciones siguientes se renumeraron. `/terminos` suma la sección 4 "El prode" (gratuito, sin apuestas,
+  Fisture no da ni garantiza premios, convivencia). `LEGAL_ACTUALIZADO` pasó al 16 de diciembre de 2026. No se agregó razón
+  social ni jurisdicción nueva. `tests/unit/legales-prode.test.ts` lee las páginas y fija esas frases.
+- *Docs*: `docs/37` §8 (reglas de liga y grupos) y `docs/38` §7 (interruptores, métricas, criterios y checklist de la beta).
+- *Correcciones de la revisión*: un grupo activo cuenta solo pronósticos de partidos que cuentan en ese grupo (sus
+  competencias, desde `start_at`, sin excluidos, como `cuentaEnGrupoSql`); la mediana es de todos los integrantes de
+  los grupos activos, como pide §3.4. `signup_source = 'invitacion'` exige que `next` sea exactamente
+  `/prode/unirse/<código>` y que el código exista. G8 además falla ante una columna `user_id` u `owner_id` sin FK.
+  `/privacidad` dice que los pronósticos ajenos se ven al cerrarse los pronósticos del partido (como tarde, al empezar).

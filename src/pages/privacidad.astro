@@ -35,6 +35,10 @@ import { CONTACTO_EMAIL } from "../lib/legal";
         qué partidos sincronizaste.
       </li>
       <li>
+        <b>Prode:</b> tus pronósticos, el nombre visible que elegís, los grupos que creás o a los que te unís y, si
+        sos administrador de un grupo, sus datos (nombre, premio, competencias y código de invitación).
+      </li>
+      <li>
         <b>Datos técnicos:</b> registros del servidor (fecha, ruta solicitada, errores) para detectar fallas. No guardamos
         contraseñas, porque nunca las vemos.
       </li>
@@ -53,6 +57,7 @@ import { CONTACTO_EMAIL } from "../lib/legal";
         si cambia el horario.
       </li>
       <li>Mostrarte tus equipos y partidos, y aplicar tus recordatorios.</li>
+      <li>Calcular y mostrar los puntos y las posiciones del prode.</li>
       <li>Operar, mantener y corregir errores del servicio.</li>
     </ul>
 
@@ -80,7 +85,36 @@ import { CONTACTO_EMAIL } from "../lib/legal";
       salvo que sea necesario para resolver un problema que nos reportes o para cumplir la ley.
     </p>
 
-    <h2>4. Con quién los compartimos</h2>
+    <h2>4. Prode y grupos con amigos</h2>
+    <p>
+      El prode es un juego gratuito: pronosticás el resultado de los partidos y sumás puntos. Estos son los datos que
+      ven los demás.
+    </p>
+    <ul>
+      <li>
+        <b>Lo que ven los integrantes de un grupo:</b> tu nombre visible (el que elegís en Fisture, no tu email ni tu
+        nombre de Google o Microsoft), y tus puntos y posición en la tabla del grupo.
+      </li>
+      <li>
+        <b>Tus pronósticos:</b> los pronósticos de los demás integrantes solo se ven cuando se cierran los pronósticos de ese partido, como tarde cuando empieza.
+        Antes, nadie los ve, ni siquiera el administrador del grupo.
+      </li>
+      <li>
+        <b>Grupos privados:</b> los grupos son privados y se entra solo con el enlace de invitación. No hay un listado
+        público de grupos. Quien tenga el enlace puede unirse, así que compartilo solo con quien quieras.
+      </li>
+      <li>
+        <b>El administrador:</b> el administrador del grupo puede sacar integrantes, cambiar el nombre, el premio y las
+        competencias, y generar un enlace de invitación nuevo. No ve más datos tuyos que el resto de los integrantes.
+      </li>
+    </ul>
+    <p>
+      Al eliminar tu cuenta borramos tus pronósticos y tu pertenencia a todos los grupos. Si eras administrador de un
+      grupo con más integrantes, el grupo sigue y pasa al integrante más antiguo; si eras la única persona del grupo, el
+      grupo se borra. Desaparecés de las tablas y de las posiciones.
+    </p>
+
+    <h2>5. Con quién los compartimos</h2>
     <p>No vendemos ni alquilamos tus datos. Solo intervienen estos proveedores para que el servicio funcione:</p>
     <ul>
       <li><b>Cloudflare:</b> aloja la app, la base de datos y las sesiones.</li>
@@ -96,23 +130,23 @@ import { CONTACTO_EMAIL } from "../lib/legal";
       solo con estos proveedores y para las finalidades descritas en esta política.
     </p>
 
-    <h2>5. Cookies</h2>
+    <h2>6. Cookies</h2>
     <p>
       Usamos una única cookie de sesión, necesaria para mantenerte conectado. No usamos cookies de publicidad ni de
       seguimiento de terceros. Las tipografías se cargan desde Google Fonts, que puede registrar tu dirección IP al
       servirlas.
     </p>
 
-    <h2>6. Cuánto tiempo los conservamos</h2>
+    <h2>7. Cuánto tiempo los conservamos</h2>
     <p>
       Guardamos tus datos mientras tengas una cuenta. La sesión expira sola con el tiempo. Cuando eliminás tu cuenta
       desde Cuenta, borramos en el acto tus datos personales, tus credenciales, los equipos que seguís, tus
-      preferencias y el registro de partidos sincronizados de la base de datos activa. No hay período de gracia. Por
+      preferencias, tus pronósticos del prode, tu pertenencia a grupos y el registro de partidos sincronizados de la base de datos activa. No hay período de gracia. Por
       las copias de recuperación automáticas de nuestro proveedor de base de datos (Cloudflare), esos datos pueden
       permanecer en ellas hasta 7 días, sin uso alguno, y después se eliminan solos.
     </p>
 
-    <h2>7. Tus derechos y cómo ejercerlos</h2>
+    <h2>8. Tus derechos y cómo ejercerlos</h2>
     <ul>
       <li>
         <b>Cerrar sesión</b> en cualquier momento desde Cuenta.
@@ -138,7 +172,7 @@ import { CONTACTO_EMAIL } from "../lib/legal";
       los Datos Personales. La Agencia de Acceso a la Información Pública es el órgano de control de esa ley.
     </p>
 
-    <h2>8. Seguridad</h2>
+    <h2>9. Seguridad</h2>
     <p>
       Toda la comunicación va cifrada por HTTPS y el acceso administrativo está protegido. Las credenciales de acceso a
       tu calendario se guardan cifradas (AES-256-GCM) con una clave que no está en la base de datos, y limitamos los
@@ -146,19 +180,19 @@ import { CONTACTO_EMAIL } from "../lib/legal";
       completamente seguro, pero limitamos los datos que guardamos a lo necesario para funcionar.
     </p>
 
-    <h2>9. Menores</h2>
+    <h2>10. Menores</h2>
     <p>
       Fisture no está dirigida a menores de 13 años y no recolectamos datos de ellos a sabiendas. Si creés que un menor
       se registró, avisanos y borramos la cuenta.
     </p>
 
-    <h2>10. Cambios en esta política</h2>
+    <h2>11. Cambios en esta política</h2>
     <p>
       Si la modificamos, publicamos la nueva versión acá con su fecha de actualización. Si el cambio es importante,
       también te avisaremos dentro de la app.
     </p>
 
-    <h2>11. Contacto</h2>
+    <h2>12. Contacto</h2>
     <p>
       Consultas sobre privacidad: <a href={`mailto:${CONTACTO_EMAIL}`}>{CONTACTO_EMAIL}</a>. Los términos de uso están
       en <a href="/terminos">Condiciones del Servicio</a>.
