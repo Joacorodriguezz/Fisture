@@ -52,7 +52,9 @@ export interface MetricasProde {
 /**
  * Prode entre amigos (docs/41 §3.4). La semana es la Fisture (martes a lunes, hora argentina) y un pronóstico
  * es "de la semana" por el inicio de su partido, igual que la tabla del grupo. `gruposActivos`: grupos con
- * competencias con al menos 3 integrantes que pronosticaron esa semana.
+ * competencias con al menos 3 integrantes que pronosticaron esa semana partidos que cuentan en el grupo (sus
+ * competencias, desde start_at, sin excluidos). `medianaIntegrantesActivos`: mediana de todos los integrantes
+ * de los grupos activos.
  */
 export interface MetricasAmigos {
   gruposConCompetencias: number;
@@ -146,7 +148,7 @@ async function getMetricasAmigos(db: Database, ahora: number): Promise<MetricasA
   const pronosticaron = sql`
     SELECT DISTINCT p.user_id AS u, CASE WHEN m.date_time >= ${desde} THEN 1 ELSE 0 END AS actual
     FROM prode_predictions p JOIN matches m ON m.id = p.match_id JOIN prode_matches pm ON pm.match_id = p.match_id
-    WHERE m.date_time >= ${desdeAnterior} AND m.date_time < ${hasta}`;
+    WHERE m.date_time >= ${desdeAnterior} AND m.date_time < ${hasta} AND pm.excluded_at IS NULL`;
   const [fila] = await db.all<Record<string, number | null>>(sql`
     WITH pw AS (${pronosticaron})
     SELECT
@@ -156,12 +158,22 @@ async function getMetricasAmigos(db: Database, ahora: number): Promise<MetricasA
       (SELECT COUNT(*) FROM users WHERE signup_source = 'invitacion') AS altas,
       (SELECT COUNT(*) FROM users WHERE signup_source = 'invitacion' AND created_at >= ${Math.floor(ahora / 1000) - 7 * DIA_S}) AS altas7
   `);
+  // Activo: al menos 3 integrantes con pronósticos de la semana que cuentan en ese grupo (sus competencias, desde
+  // start_at, sin excluidos: como cuentaEnGrupoSql). La mediana es de todos sus integrantes, no solo de los activos
   const activos = await db.all<{ n: number }>(sql`
-    WITH pw AS (${pronosticaron})
-    SELECT COUNT(*) AS n FROM prode_group_members gm
-    WHERE gm.user_id IN (SELECT u FROM pw WHERE actual = 1)
-      AND gm.group_id IN (SELECT group_id FROM prode_group_leagues)
-    GROUP BY gm.group_id HAVING COUNT(*) >= 3
+    WITH activos AS (
+      SELECT gm.group_id AS g
+      FROM prode_group_members gm
+      JOIN prode_groups pg ON pg.id = gm.group_id
+      JOIN prode_predictions p ON p.user_id = gm.user_id
+      JOIN matches m ON m.id = p.match_id
+      JOIN prode_matches pm ON pm.match_id = p.match_id
+      JOIN prode_group_leagues gl ON gl.group_id = gm.group_id AND gl.league_id = m.league_id
+      WHERE m.date_time >= ${desde} AND m.date_time < ${hasta} AND pm.excluded_at IS NULL
+        AND (pg.start_at IS NULL OR m.date_time * 1000 >= pg.start_at)
+      GROUP BY gm.group_id HAVING COUNT(DISTINCT gm.user_id) >= 3
+    )
+    SELECT (SELECT COUNT(*) FROM prode_group_members x WHERE x.group_id = a.g) AS n FROM activos a
   `);
   return {
     gruposConCompetencias: Number(fila.conCompetencias),

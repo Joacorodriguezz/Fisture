@@ -395,6 +395,16 @@ describe("DELETE /api/cuenta", () => {
         for (const fk of fks) if (fk.table === "users" && fk.on_delete !== "CASCADE") sinCascada.push(`${name}.${fk.from}`);
       }
       expect(sinCascada).toEqual(["prode_groups.owner_id"]);
+
+      // Y una columna que guarda un usuario (user_id, owner_id) sin FK quedaría huérfana tras el borrado:
+      // declarale REFERENCES users ON DELETE CASCADE o borrala en deleteAccount y sumala acá
+      const sinFk: string[] = [];
+      for (const { name } of tablas) {
+        const columnas = (await t.DB.prepare(`PRAGMA table_info("${name}")`).all<{ name: string }>()).results;
+        const conFk = new Set((await t.DB.prepare(`PRAGMA foreign_key_list("${name}")`).all<{ from: string }>()).results.map((fk) => fk.from));
+        for (const c of columnas) if (/^(user|owner)_id$/.test(c.name) && !conFk.has(c.name)) sinFk.push(`${name}.${c.name}`);
+      }
+      expect(sinFk).toEqual([]);
     });
 
     it("G5: la FK no deja borrar al dueño de un grupo sin transferirlo antes (RESTRICT)", async () => {

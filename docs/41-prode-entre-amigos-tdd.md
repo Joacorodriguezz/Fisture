@@ -620,3 +620,8 @@ Desvíos respecto del diseño, por paso (se completa a medida que se implementa)
   Fisture no da ni garantiza premios, convivencia). `LEGAL_ACTUALIZADO` pasó al 16 de diciembre de 2026. No se agregó razón
   social ni jurisdicción nueva. `tests/unit/legales-prode.test.ts` lee las páginas y fija esas frases.
 - *Docs*: `docs/37` §8 (reglas de liga y grupos) y `docs/38` §7 (interruptores, métricas, criterios y checklist de la beta).
+- *Correcciones de la revisión*: un grupo activo cuenta solo pronósticos de partidos que cuentan en ese grupo (sus
+  competencias, desde `start_at`, sin excluidos, como `cuentaEnGrupoSql`); la mediana es de todos los integrantes de
+  los grupos activos, como pide §3.4. `signup_source = 'invitacion'` exige que `next` sea exactamente
+  `/prode/unirse/<código>` y que el código exista. G8 además falla ante una columna `user_id` u `owner_id` sin FK.
+  `/privacidad` dice que los pronósticos ajenos se ven al cerrarse los pronósticos del partido (como tarde, al empezar).

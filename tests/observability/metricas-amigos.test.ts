@@ -1,9 +1,10 @@
 // Métricas del prode entre amigos (docs/41 §3.4): agregadas, sin ids, nombres ni códigos de grupo.
 import { describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
 import { useTestDb } from "../helpers/use-test-db";
 import { seedApp } from "../helpers/fixtures";
 import { AHORA, DIA_MS, HORA_MS } from "../helpers/clock";
-import { matches, prodeGroupLeagues, prodeGroupMembers, prodeGroups, prodeMatches, prodePredictions, users } from "../../drizzle/schema";
+import { leagues, matches, prodeGroupLeagues, prodeGroupMembers, prodeGroups, prodeMatches, prodePredictions, users } from "../../drizzle/schema";
 import { getMetricas } from "../../src/lib/observability/metricas";
 import { semanaFisture } from "../../src/lib/prode/horario";
 
@@ -32,29 +33,40 @@ describe("getMetricas: prode entre amigos", () => {
       ...[user.id, "u3", "u4"].map((u) => p(u, "m-ant")),
       p("u5", "m-vieja"),
     ]);
-    await t.db.insert(prodeGroups).values(["gA", "gB", "gC", "gD"].map((id) => ({ id, name: `Grupo secreto ${id}`, inviteCode: `COD-${id}`, ownerId: user.id, createdAt: ahora })));
+    await t.db.insert(prodeGroups).values(["gA", "gB", "gC", "gD", "gE"].map((id) => ({ id, name: `Grupo secreto ${id}`, inviteCode: `COD-${id}`, ownerId: user.id, createdAt: ahora, startAt: id === "gE" ? semana.desde + 2 * HORA_MS : null })));
     const miembros = (groupId: string, ids: string[]) => ids.map((userId) => ({ groupId, userId, joinedAt: ahora }));
     await t.db.insert(prodeGroupMembers).values([
-      // gA: 3 integrantes con pronóstico esta semana -> activo
-      ...miembros("gA", [user.id, other.id, "u3"]),
+      // gA: 4 integrantes, 3 con pronóstico esta semana -> activo (la mediana cuenta a los 4)
+      ...miembros("gA", [user.id, other.id, "u3", "u4"]),
       // gB: solo 2 pronosticaron esta semana (u4 pronosticó la anterior) -> no activo
       ...miembros("gB", [user.id, other.id, "u4"]),
       // gC: sin competencias (piloto), aunque tenga 3 que pronosticaron -> no cuenta
       ...miembros("gC", [user.id, other.id, "u3"]),
       // gD: 5 integrantes con pronóstico -> activo
       ...miembros("gD", [user.id, other.id, "u3", "u5", "u6"]),
+      // gE: arrancó (start_at) después del partido de la semana: esos pronósticos no cuentan en el grupo -> no activo
+      ...miembros("gE", [user.id, other.id, "u3"]),
     ]);
-    await t.db.insert(prodeGroupLeagues).values(["gA", "gB", "gD"].map((groupId) => ({ groupId, leagueId: "test-league" })));
+    await t.db.insert(prodeGroupLeagues).values(["gA", "gB", "gD", "gE"].map((groupId) => ({ groupId, leagueId: "test-league" })));
     return { user, other };
   }
 
   it("grupos con competencias, grupos activos y mediana de integrantes de los activos", async () => {
     await sembrar();
     const { prode } = await getMetricas(t.db, ahora);
-    expect(prode.amigos.gruposConCompetencias).toBe(3);
+    expect(prode.amigos.gruposConCompetencias).toBe(4);
     expect(prode.amigos.gruposActivos).toBe(2);
-    // Activos de 3 y 5 integrantes: la mediana de un par es el promedio
-    expect(prode.amigos.medianaIntegrantesActivos).toBe(4);
+    // Activos de 4 y 5 integrantes (todos, no solo los que pronosticaron): la mediana de un par es el promedio
+    expect(prode.amigos.medianaIntegrantesActivos).toBe(4.5);
+  });
+
+  it("un pronóstico de una competencia que el grupo no juega no lo vuelve activo; tampoco uno de un partido excluido", async () => {
+    await sembrar();
+    await t.db.insert(leagues).values({ id: "otra", externalId: "t:otra", name: "Otra", country: "Argentina", season: 2026 });
+    await t.db.update(prodeGroupLeagues).set({ leagueId: "otra" }).where(eq(prodeGroupLeagues.groupId, "gD"));
+    expect((await getMetricas(t.db, ahora)).prode.amigos.gruposActivos).toBe(1);
+    await t.db.update(prodeMatches).set({ excludedAt: ahora }).where(eq(prodeMatches.matchId, "m-act"));
+    expect((await getMetricas(t.db, ahora)).prode.amigos.gruposActivos).toBe(0);
   });
 
   it("personas que pronosticaron en la semana Fisture y cuántas también la anterior", async () => {

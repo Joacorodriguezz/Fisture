@@ -32,7 +32,7 @@ describe("callback: origen del alta", () => {
       })
     );
   };
-  const origen = async () => (await t.DB.prepare("SELECT signup_source AS s FROM users").all<{ s: string | null }>()).results.map((r) => r.s);
+  const origen = async () => (await t.DB.prepare("SELECT signup_source AS s FROM users WHERE id <> 'dueno'").all<{ s: string | null }>()).results.map((r) => r.s);
 
   beforeEach(() => {
     silenciarConsola(vi);
@@ -43,9 +43,27 @@ describe("callback: origen del alta", () => {
     );
   });
 
+  // Un grupo real con el código de la invitación: solo un código que existe marca el alta
+  const sembrarGrupo = async () => {
+    await t.DB.prepare("INSERT INTO users (id, email, name, provider, provider_id) VALUES ('dueno', 'dueno@example.com', 'Dueño', 'google', 'g-dueno')").run();
+    await t.DB.prepare("INSERT INTO prode_groups (id, name, invite_code, owner_id, created_at) VALUES ('g1', 'Grupo', 'ABCD2345', 'dueno', 1)").run();
+  };
+
   it("el alta con next a /prode/unirse/<codigo> queda como invitacion", async () => {
+    await sembrarGrupo();
     expect((await entrar("/prode/unirse/ABCD2345")).headers.get("Location")).toBe("/prode/unirse/ABCD2345");
     expect(await origen()).toEqual(["invitacion"]);
+  });
+
+  it("un código que no existe (o una ruta que no es exactamente la invitación) no cuenta como invitación", async () => {
+    await sembrarGrupo();
+    await entrar("/prode/unirse/NOEXISTE");
+    cookies = cookiesEnMemoria();
+    validar.mockResolvedValue(
+      tokensFalsos({ idToken: { sub: "g-2", email: "beto@example.com", email_verified: true, name: "Beto" }, scope: SCOPE_SOLO_LOGIN_GOOGLE, access: "at", refresh: null })
+    );
+    await entrar("/prode/unirse/ABCD2345/otra");
+    expect(await origen()).toEqual([null, null]);
   });
 
   it("un alta sin next o con otro destino queda sin origen", async () => {
@@ -54,6 +72,7 @@ describe("callback: origen del alta", () => {
   });
 
   it("un usuario que ya existía no cambia al volver por una invitación", async () => {
+    await sembrarGrupo();
     await entrar(null);
     cookies = cookiesEnMemoria();
     await entrar("/prode/unirse/ABCD2345");

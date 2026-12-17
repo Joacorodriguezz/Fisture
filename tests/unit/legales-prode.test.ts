@@ -29,7 +29,7 @@ describe("/privacidad", () => {
   const privacidad = texto("src/pages/privacidad.astro");
 
   it("explica cuándo se ven los pronósticos de los demás integrantes", () => {
-    expect(privacidad).toMatch(/pronósticos de los demás integrantes.*solo.*después de que empieza el partido/);
+    expect(privacidad).toMatch(/pronósticos de los demás integrantes.*solo se ven cuando se cierran los pronósticos/);
   });
 
   it("explica qué ven los integrantes, que los grupos son privados, qué se borra y que el admin puede sacar integrantes", () => {

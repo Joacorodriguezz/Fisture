@@ -21,7 +21,16 @@ import {
   loginLiviano,
   registrarLogin,
 } from "../../../../lib/auth/identity";
-import { users } from "../../../../../drizzle/schema";
+import { prodeGroups, users } from "../../../../../drizzle/schema";
+
+// ¿El alta llegó por una invitación al prode? Solo si `next` (normalizado por safeNext) es exactamente
+// /prode/unirse/<código> y el código existe: un link armado a mano no infla la métrica (docs/41 §3.4)
+async function vinoPorInvitacion(db: ReturnType<typeof createDb>, next: string | null | undefined): Promise<boolean> {
+  const codigo = /^\/prode\/unirse\/([A-Za-z0-9_-]{1,64})$/.exec(safeNext(next) ?? "")?.[1];
+  if (!codigo) return false;
+  const grupo = await db.select({ id: prodeGroups.id }).from(prodeGroups).where(eq(prodeGroups.inviteCode, codigo)).get();
+  return Boolean(grupo);
+}
 import { eq } from "drizzle-orm";
 
 // Quién es el usuario lo decide (provider, provider_id) y nunca el email (docs/18).
@@ -159,8 +168,7 @@ export const GET: APIRoute = withApi(async ({ params, url, redirect, cookies, lo
         if (decision === "crear") {
           userId = await crearUsuarioConIdentidad(env, db, perfil, tokens, {
             calendario,
-            // `next` ya se validó al iniciar el login; safeNext lo vuelve a normalizar
-            origen: safeNext(next)?.startsWith("/prode/unirse/") ? "invitacion" : null,
+            origen: (await vinoPorInvitacion(db, next)) ? "invitacion" : null,
           });
         } else if (decision === "vincular" && cuenta && !(await buscarIdentidadDeUsuario(db, cuenta.id, provider))) {
           userId = cuenta.id;
