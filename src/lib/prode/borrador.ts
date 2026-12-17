@@ -37,7 +37,7 @@ function entradaValida(e: unknown): e is EntradaBorrador {
   return (
     typeof x.matchId === "string" && x.matchId.length > 0 && x.matchId.length <= 100 &&
     gol(x.golesLocal) && gol(x.golesVisitante) &&
-    typeof x.titulo === "string" &&
+    typeof x.titulo === "string" && x.titulo.length <= 200 &&
     (x.pasa === undefined || x.pasa === "home" || x.pasa === "away")
   );
 }
@@ -104,6 +104,8 @@ export function limpiarBorrador(codigo: string, almacen: Almacen | null = almace
 // Cuántos PUT se mandan por vuelta del login: la política `mutation` deja 60 por minuto por usuario y el resto
 // de la pantalla también gasta. Lo que sobra queda en el borrador y se avisa.
 export const MAX_ENVIO = 30;
+// Tope por PUT del borrador: vencido, el pedido cuenta como pendiente (no como error)
+export const TIMEOUT_PUT_MS = 10_000;
 
 export interface NoGuardado {
   entrada: EntradaBorrador;
@@ -137,6 +139,8 @@ export async function enviarBorrador(codigo: string, pedir: Pedir, almacen: Alma
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ matchId: e.matchId, homeGoals: e.golesLocal, awayGoals: e.golesVisitante, ...(e.pasa ? { pasa: e.pasa } : {}) }),
+        // Una red colgada no deja la pantalla en "Uniéndote…": el pedido vencido queda pendiente para reintentar
+        signal: AbortSignal.timeout(TIMEOUT_PUT_MS),
       });
     } catch {
       resultado.pendientes++;

@@ -89,6 +89,7 @@ describe("borrador de pronósticos del invitado", () => {
           { matchId: "str", golesLocal: "1", golesVisitante: 1, titulo: "x" },
           { matchId: "pasa", golesLocal: 1, golesVisitante: 1, titulo: "x", pasa: "otro" },
           { matchId: "sin-titulo", golesLocal: 1, golesVisitante: 1 },
+          { matchId: "titulo-largo", golesLocal: 1, golesVisitante: 1, titulo: "x".repeat(201) },
           "texto",
           null,
         ],
@@ -177,6 +178,14 @@ describe("enviar el borrador al volver del login", () => {
     expect(r.guardados.map((e) => e.matchId)).toEqual(["m3"]);
     expect(r.pendientes).toBe(2);
     expect(leerBorrador(CODIGO, a).map((e) => e.matchId)).toEqual(["m1", "m2"]);
+  });
+
+  it("cada PUT lleva un timeout: un pedido colgado no deja la pantalla esperando para siempre", async () => {
+    const a = almacenFalso();
+    cargar(a, ["m1"]);
+    const señales: (AbortSignal | null | undefined)[] = [];
+    await enviarBorrador(CODIGO, async (_u, init) => { señales.push(init!.signal); return respuesta(200); }, a);
+    expect(señales[0]).toBeInstanceOf(AbortSignal);
   });
 
   it("un 401 corta y conserva todo el borrador", async () => {
