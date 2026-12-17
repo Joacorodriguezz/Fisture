@@ -595,6 +595,42 @@ Desvíos respecto del diseño, por paso (se completa a medida que se implementa)
 - *Pendiente*: probar a mano con cuentas reales la respuesta de `scope` de Microsoft (mayúsculas, prefijo) y que un
   usuario Google con calendario previo recibe `calendar.events` con `include_granted_scopes` sin ver el consentimiento.
 
+**Paso 7 (pronosticar antes del login)**
+
+- *Endpoint público*: `GET /api/prode/invitacion/[codigo]` (no figuraba en §6; `GET /api/prode/partidos` pide sesión y
+  no sirve a un anónimo). Devuelve `{grupo: {nombre, premio, ligas}, partidos}`: las competencias destacadas del grupo y
+  sus partidos con las mismas reglas de D7 (próximos 10 días, sin empezar, no excluidos ni cerrados, tope 60), con la
+  forma de `/api/prode/partidos` y `pronostico: null`. Sin integrantes, sin cantidad de integrantes (§6 decía "cuántos
+  son"; se omitió a propósito) ni ids de usuario ni el código. Código inexistente, con formato inválido o
+  `PRODE_AMIGOS=off` dan el mismo 404 `Invitación inválida`. Política nueva `prode_invitacion_ip` (60 cada 10 min por IP,
+  en D1). La lista de `partidosDeLiga` se separó en `partidosDeLigaEn(db, ahora, ligas)` para compartir la consulta.
+- *Hallazgo*: el middleware (`decidirAcceso`) responde 401 a toda API fuera de `APIS_PUBLICAS`; el test de integración
+  del handler no lo ve (llama al handler sin pasar por el middleware) y lo detectó el E2E. Se agregó `/api/prode/invitacion`
+  a `APIS_PUBLICAS` y un test en `guards.test.ts` que exige que el resto del prode siga pidiendo sesión.
+- *Borrador* (`lib/prode/borrador.ts`): `localStorage` clave `fisture:prode:borrador:v1`, forma `{v: 1, grupos: {[codigo]:
+  [{matchId, golesLocal, golesVisitante, pasa?, titulo}]}}`. `titulo` ("Local vs Visitante") no estaba en el diseño: sirve para
+  nombrar el partido en el resumen sin volver a pedir la lista. Valida cada entrada al leer (enteros 0 a 20, `pasa`
+  `home|away`), tolera JSON roto y storage bloqueado, y recuerda como mucho 5 invitaciones (`MAX_GRUPOS_BORRADOR`). Nada va
+  al servidor antes del login.
+- *Envío* (`enviarBorrador`): un `PUT` por partido, en orden, hasta `MAX_ENVIO` = 30 por vuelta (la política `mutation` deja
+  60 por minuto y la pantalla comparte el cupo). Guardado: sale del borrador. 409 `pronostico_cerrado` y cualquier otro 4xx:
+  "no guardado" (`cerrado` o `error`), sale del borrador. 429, 5xx y fallos de red: quedan para reintentar; un 429 o un 401
+  cortan el envío y dejan lo que falta. El resto sobre el tope también queda y se avisa. No cambia el `PUT` ni la adopción:
+  el servidor decide.
+- *UI*: `/prode/unirse/[codigo]` sin sesión monta `ProdeInvitacion` (grupo, competencias, premio, aclaración de que los
+  pronósticos se guardan recién al entrar, aviso si el navegador no deja guardar, "Entrar para guardar" con
+  `loginHref(/prode/unirse/<codigo>)`). Reutiliza `TarjetaPartido` (ahora exportada) con la prop `invitado`: en lugar del
+  PUT llama a `anotar` y el botón dice "Anotar". Con sesión, `ProdeUnirse` se une como siempre, manda el borrador y, si
+  había algo, muestra el resumen (foco en el título, `aria-live`, "Ir al grupo") en vez de redirigir solo; sin borrador
+  redirige directo. Con `PRODE_AMIGOS=off` un anónimo sigue yendo al login, como antes.
+- *Textos*: el resumen sale de `textoResumenEnvio` (`components/prode/logica.ts`, puro y probado).
+- *E2E*: escenarios `prode-previo` y `prode-previo-cerrado` en `scripts/e2e-server.mjs` (grupo ajeno con `pp-liga`; el
+  código sale de un hash del id del usuario). "Un partido que cerró entre medio" se prueba con un borrador que incluye
+  `prode-cerrado` (cruce que empezó hace 1 h): el rechazo 409 es el real del servidor, no un mock. El login se simula con la
+  cookie de sesión, como en el resto de los E2E.
+- *Pendiente*: `/ayuda` y `/privacidad` no mencionan el borrador local (no manda datos, pero conviene una línea); no se
+  hizo la prueba manual de Safari en modo privado (el aviso de "no se guarda" depende de que `setItem` lance).
+
 **Paso 8 (privacidad, términos, métricas y docs)**
 
 - *Altas por invitación (§3.4)*: no había forma de saberlo, así que se guarda lo mínimo: columna nullable
