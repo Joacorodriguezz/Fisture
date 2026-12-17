@@ -114,7 +114,7 @@ try {
   );
   const sessions = [];
   for (const project of ["desktop", "mobile", "webkit-mobile"]) {
-    for (const scenario of ["delete-account", "delete-cancel", "follow", "preferences", "calendar", "logout", "navigation", "errors", "list-add", "calendar-states", "responsive-menu", "responsive-today", "responsive-today-chip", "responsive-today-mine", "quit", "unlink", "prode", "prode-invitado", "prode-tabla", "prode-partido", "sin-calendario"]) {
+    for (const scenario of ["delete-account", "delete-cancel", "follow", "preferences", "calendar", "logout", "navigation", "errors", "list-add", "calendar-states", "responsive-menu", "responsive-today", "responsive-today-chip", "responsive-today-mine", "quit", "unlink", "prode", "prode-invitado", "prode-tabla", "prode-partido", "sin-calendario", "prode-previo", "prode-previo-cerrado"]) {
       for (let retry = 0; retry <= 1; retry++) {
         const id = `${project}-${scenario}-${retry}`;
         sql.push(`INSERT INTO users (id, email, name, provider, provider_id) VALUES ('${id}', '${id}@example.test', 'Persona E2E', 'google', '${id}');`);
@@ -152,6 +152,15 @@ try {
           sql.push(`INSERT INTO prode_groups (id, name, invite_code, owner_id, created_at, start_at, updated_at) VALUES ('grupo-${id}', 'Grupo tabla ${id}', '${randomBytes(16).toString("base64url")}', '${id}', ${now}, NULL, ${now});`);
           sql.push(`INSERT INTO prode_group_leagues (group_id, league_id) VALUES ('grupo-${id}', 'prode-liga');`);
           sql.push(`INSERT INTO prode_group_members (group_id, user_id, joined_at) VALUES ('grupo-${id}', '${id}', ${now}), ('grupo-${id}', 'amigo-${id}', ${now});`);
+        }
+        if (scenario === "prode-previo" || scenario === "prode-previo-cerrado") {
+          // Invitación (docs/41 D10): grupo de otra persona con la competencia pp-liga y un premio. El código sale del id
+          // del usuario (los tests lo calculan igual), así cada uno tiene su invitación y su pronóstico
+          const codigo = createHash("sha256").update(`invitacion-${id}`).digest("base64url").slice(0, 22);
+          sql.push(`INSERT INTO users (id, email, name, provider, provider_id, display_name) VALUES ('amigo-${id}', 'amigo-${id}@example.test', 'Amigo E2E', 'google', 'amigo-${id}', 'Amigo ${id}');`);
+          sql.push(`INSERT INTO prode_groups (id, name, invite_code, owner_id, created_at, prize, start_at, updated_at) VALUES ('grupo-${id}', 'Grupo previo ${id}', '${codigo}', 'amigo-${id}', ${now}, 'Un asado E2E', ${now}, ${now});`);
+          sql.push(`INSERT INTO prode_group_leagues (group_id, league_id) VALUES ('grupo-${id}', 'pp-liga');`);
+          sql.push(`INSERT INTO prode_group_members (group_id, user_id, joined_at) VALUES ('grupo-${id}', 'amigo-${id}', ${now});`);
         }
         if (scenario === "unlink") {
           // Dos proveedores vinculados: Google es el calendario activo y Microsoft se puede desvincular
