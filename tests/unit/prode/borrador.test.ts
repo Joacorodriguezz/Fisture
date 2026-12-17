@@ -1,6 +1,6 @@
 // docs/41 D10: borrador local de pronósticos del invitado (localStorage), tolerante a datos rotos y a storage bloqueado.
 import { describe, expect, it } from "vitest";
-import { CLAVE_BORRADOR, MAX_ENVIO, MAX_GRUPOS_BORRADOR, enviarBorrador, guardarEnBorrador, leerBorrador, limpiarBorrador, quitarDelBorrador, type EntradaBorrador } from "../../../src/lib/prode/borrador";
+import { CLAVE_BORRADOR, MAX_ENVIO, MAX_GRUPOS_BORRADOR, almacenDisponible, enviarBorrador, guardarEnBorrador, leerBorrador, limpiarBorrador, quitarDelBorrador, type EntradaBorrador } from "../../../src/lib/prode/borrador";
 
 function almacenFalso(inicial: Record<string, string> = {}) {
   const datos = new Map(Object.entries(inicial));
@@ -208,5 +208,15 @@ describe("enviar el borrador al volver del login", () => {
     const r = await enviarBorrador(CODIGO, async () => (n++, respuesta(200)), almacenFalso());
     expect(n).toBe(0);
     expect(r).toMatchObject({ guardados: [], noGuardados: [], pendientes: 0, excedido: false, sesionVencida: false });
+  });
+});
+
+describe("almacenDisponible", () => {
+  it("true si se puede escribir y no deja rastro; false si está bloqueado o falta", () => {
+    const a = almacenFalso();
+    expect(almacenDisponible(a)).toBe(true);
+    expect(a.datos.size).toBe(0);
+    expect(almacenDisponible(bloqueado)).toBe(false);
+    expect(almacenDisponible(null)).toBe(false);
   });
 });

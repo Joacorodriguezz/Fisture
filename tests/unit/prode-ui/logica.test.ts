@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { desglosePuntos, enlaceInvitacion, formatearCierre, filaPropiaAparte, ladoPorMarcador, mensajeDeError, normalizarRanking, normalizarRespuestaRanking, parsearGol, nuevoGol, sumarGol, minutosHasta, textoPie, textoResultado, textoParaCompartir, partidoCerrado, etiquetaSemana, semanaAnterior, semanaSiguiente, normalizarTabla, normalizarEstadoPartido, textoJugado } from "../../../src/components/prode/logica";
+import { desglosePuntos, enlaceInvitacion, formatearCierre, filaPropiaAparte, ladoPorMarcador, mensajeDeError, normalizarRanking, normalizarRespuestaRanking, parsearGol, nuevoGol, sumarGol, minutosHasta, textoPie, textoResultado, textoParaCompartir, partidoCerrado, etiquetaSemana, semanaAnterior, semanaSiguiente, normalizarTabla, normalizarEstadoPartido, textoJugado, textoResumenEnvio } from "../../../src/components/prode/logica";
 
 describe("mensajeDeError", () => {
   it("muestra 'Cerró el pronóstico' ante pronostico_cerrado", () => {
@@ -291,5 +291,31 @@ describe("textoJugado", () => {
   it("sin pronóstico lo dice; sin resultado todavía no hay nada que contar", () => {
     expect(textoJugado({ resultado: { local: 0, visitante: 0 }, puntos: null, tienePronostico: false, pasaNombre: null })).toBe("Resultado: 0 - 0. No cargaste pronóstico.");
     expect(textoJugado({ resultado: null, puntos: null, tienePronostico: true, pasaNombre: null })).toBe("Esperando el resultado.");
+  });
+});
+
+describe("textoResumenEnvio (borrador del invitado, docs/41 D10)", () => {
+  const e = (matchId: string, titulo: string) => ({ matchId, golesLocal: 1, golesVisitante: 0, titulo });
+  const base = { guardados: [], noGuardados: [], pendientes: 0, excedido: false, sesionVencida: false };
+
+  it("cuenta lo guardado en singular y plural", () => {
+    expect(textoResumenEnvio({ ...base, guardados: [e("a", "A vs B")] }).titulo).toBe("Guardamos 1 pronóstico.");
+    expect(textoResumenEnvio({ ...base, guardados: [e("a", "A vs B"), e("b", "C vs D")] }).titulo).toBe("Guardamos 2 pronósticos.");
+  });
+
+  it("sin nada guardado lo dice", () => {
+    expect(textoResumenEnvio(base).titulo).toBe("No se guardó ningún pronóstico.");
+  });
+
+  it("nombra el partido de cada no guardado y por qué", () => {
+    const r = textoResumenEnvio({ ...base, noGuardados: [{ entrada: e("a", "River vs Boca"), motivo: "cerrado" }, { entrada: e("b", "Racing vs Independiente"), motivo: "error" }] });
+    expect(r.noGuardados).toEqual(["River vs Boca: cerró antes de que entraras.", "Racing vs Independiente: no se pudo guardar."]);
+  });
+
+  it("avisa de lo pendiente según la causa", () => {
+    expect(textoResumenEnvio({ ...base, pendientes: 5, excedido: true }).aviso).toMatch(/primeros 30.*5/);
+    expect(textoResumenEnvio({ ...base, pendientes: 2, sesionVencida: true }).aviso).toMatch(/sesión/);
+    expect(textoResumenEnvio({ ...base, pendientes: 1 }).aviso).toMatch(/1 pronóstico.*sin enviar/);
+    expect(textoResumenEnvio(base).aviso).toBeNull();
   });
 });

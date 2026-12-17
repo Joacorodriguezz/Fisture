@@ -159,3 +159,16 @@ export async function enviarBorrador(codigo: string, pedir: Pedir, almacen: Alma
   quitarDelBorrador(codigo, [...resultado.guardados, ...resultado.noGuardados.map((n) => n.entrada)].map((e) => e.matchId), almacen);
   return resultado;
 }
+
+/** ¿El navegador deja guardar? Escribe y borra una clave de prueba; no toca el borrador. */
+export function almacenDisponible(almacen: Almacen | null = almacenDelNavegador()): boolean {
+  if (!almacen) return false;
+  try {
+    const prueba = `${CLAVE_BORRADOR}:prueba`;
+    almacen.setItem(prueba, "1");
+    almacen.removeItem(prueba);
+    return true;
+  } catch {
+    return false;
+  }
+}
