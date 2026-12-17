@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { irALogin } from "../../lib/auth/client";
 import { mensajeDeLimite } from "../../lib/sync-ui";
 import { sincronizarEnLotes } from "../../lib/calendar/lotes";
+import AvisoConectarCalendario from "./AvisoConectarCalendario";
 
 interface Props {
   matchIds: string[];
@@ -28,6 +29,8 @@ export default function SincronizarTodo({
   const [error, setError] = useState<string | null>(null);
   const [resumen, setResumen] = useState<string | null>(null);
   const [progreso, setProgreso] = useState<string | null>(null);
+  // Entró con el login liviano y no conectó el calendario: se ofrece conectarlo (docs/41 D6)
+  const [sinCalendario, setSinCalendario] = useState<{ provider: string | null } | null>(null);
 
   // Lee el resumen dejado por el lote anterior (una sola vez)
   useEffect(() => {
@@ -48,6 +51,7 @@ export default function SincronizarTodo({
     setCargando(true);
     setError(null);
     setResumen(null);
+    setSinCalendario(null);
 
     try {
       // Cada lote es una request aparte (docs/16 §12 R2), en secuencia y con progreso
@@ -61,6 +65,13 @@ export default function SincronizarTodo({
         onProgreso: (hechos, total) => setProgreso(`${Math.min(hechos + 1, total)} de ${total}`),
       });
       if (r.sinSesion) return irALogin();
+
+      if (r.sinCalendario) {
+        setSinCalendario({ provider: r.proveedor });
+        setCargando(false);
+        setProgreso(null);
+        return;
+      }
 
       if (r.limitado) {
         // Se frena sin recargar para que el mensaje no se pierda; lo ya agregado se ve al recargar
@@ -98,6 +109,7 @@ export default function SincronizarTodo({
       <button type="button" className={clase} disabled={cargando || (!anonimo && matchIds.length === 0)} onClick={sincronizar}>
         {cargando ? (progreso ? `${etiquetaCargando.replace("…", "")} ${progreso}…` : etiquetaCargando) : etiqueta}
       </button>
+      {sinCalendario && <AvisoConectarCalendario provider={sinCalendario.provider} alineado="derecha" />}
       {error && <span role="alert" className="tb-error">{error}</span>}
     </div>
   );

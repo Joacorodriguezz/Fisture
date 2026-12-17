@@ -168,6 +168,14 @@ describe("API con D1 real efímera", () => {
       expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(1);
     });
 
+    it.each(["matchId=superclasico", "teamId=river"])("%s: la descripción lleva el link de pronóstico (docs/41 D8), salvo con PRODE_AMIGOS=off", async (query) => {
+      const ics = async (env: Record<string, unknown>) =>
+        (await call(download, { user: fixtures.user, path: `/api/calendario/download?${query}`, env })).text();
+      const con = await ics({ PUBLIC_APP_URL: "https://fisture.test" });
+      expect(con).toContain("Pronosticá: https://fisture.test/partidos/superclasico#pronostico");
+      expect(await ics({ PUBLIC_APP_URL: "https://fisture.test", PRODE_AMIGOS: "off" })).not.toContain("Pronosticá");
+    });
+
     it("usa los recordatorios guardados en las preferencias", async () => {
       await createDb(t.DB).insert(userTeams).values({ userId: fixtures.user.id, teamId: "river" });
       await patchPreferencias({ reminder60: false });

@@ -42,6 +42,12 @@ describe("endpoints de equipos: bordes", () => {
       expect(res.status).toBe(201);
     });
 
+    it("sin calendario conectado (not_connected) se sigue el equipo con auto-sync apagado: no hay a dónde sincronizar", async () => {
+      const res = await callApi(seguirEquipo, t.DB, { user: { ...fixtures.user, calendarAuthStatus: "not_connected" }, method: "POST", body: { teamId: "river" } });
+      expect(res.status).toBe(201);
+      expect(await siguiendo()).toEqual([["river", false]]);
+    });
+
     it("un equipo inexistente no deja filas", async () => {
       await callApi(seguirEquipo, t.DB, { user: fixtures.user, method: "POST", body: { teamId: "fantasma" } });
       expect(await siguiendo()).toEqual([]);
@@ -84,6 +90,25 @@ describe("endpoints de equipos: bordes", () => {
       await seguir("river");
       const res = await callApi(configurar, t.DB, { user: fixtures.user, method: "PATCH", params: { id: "river" }, rawBody: "{no es json" });
       expect(res.status).toBe(400);
+    });
+
+    describe("sin calendario conectado (docs/41 D6)", () => {
+      const sin = () => ({ ...fixtures.user, calendarAuthStatus: "not_connected" });
+
+      it("prender el auto-sync responde 409 calendario_no_conectado y no cambia nada", async () => {
+        await t.db.insert(userTeams).values({ userId: fixtures.user.id, teamId: "river", autoSync: false });
+        const res = await callApi(configurar, t.DB, { user: sin(), method: "PATCH", params: { id: "river" }, body: { autoSync: true } });
+        expect(res.status).toBe(409);
+        expect(await res.json()).toMatchObject({ error: "calendario_no_conectado", provider: "google" });
+        expect(await siguiendo()).toEqual([["river", false]]);
+      });
+
+      it("apagarlo sí se puede", async () => {
+        await seguir("river");
+        const res = await callApi(configurar, t.DB, { user: sin(), method: "PATCH", params: { id: "river" }, body: { autoSync: false } });
+        expect(res.status).toBe(200);
+        expect(await siguiendo()).toEqual([["river", false]]);
+      });
     });
 
     it("no modifica el equipo de otro usuario", async () => {

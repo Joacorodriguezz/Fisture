@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AvisoConectarCalendario from "./AvisoConectarCalendario";
 
 interface Opcion {
   label: string;
@@ -21,6 +22,8 @@ export default function Segmentado({ opciones, valor, endpoint, campo, ariaLabel
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guardado, setGuardado] = useState(false);
+  // El servidor pidió conectar el calendario para este cambio (docs/41 D6, p. ej. el auto-sync de un equipo)
+  const [sinCalendario, setSinCalendario] = useState<{ provider: string | null } | null>(null);
 
   // El aviso "Guardado" desaparece solo
   useEffect(() => {
@@ -37,6 +40,7 @@ export default function Segmentado({ opciones, valor, endpoint, campo, ariaLabel
     setGuardando(true);
     setError(null);
     setGuardado(false);
+    setSinCalendario(null);
     if (aplicarTema && typeof nuevo === "string") document.documentElement.dataset.theme = nuevo;
 
     try {
@@ -45,6 +49,14 @@ export default function Segmentado({ opciones, valor, endpoint, campo, ariaLabel
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [campo]: nuevo }),
       });
+      if (res.status === 409) {
+        const aviso = (await res.json().catch(() => ({}))) as { error?: string; provider?: string };
+        if (aviso.error === "calendario_no_conectado") {
+          setActual(anterior);
+          setSinCalendario({ provider: aviso.provider ?? null });
+          return;
+        }
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setGuardado(true);
     } catch {
@@ -80,6 +92,7 @@ export default function Segmentado({ opciones, valor, endpoint, campo, ariaLabel
         {guardado && <span className="tb-ok"><span aria-hidden="true">✓</span> Guardado</span>}
         {error && <span className="tb-error">{error}</span>}
       </span>
+      {sinCalendario && <AvisoConectarCalendario provider={sinCalendario.provider} />}
     </div>
   );
 }

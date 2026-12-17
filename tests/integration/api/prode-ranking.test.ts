@@ -74,6 +74,31 @@ describe("rankings del prode", () => {
       expect(filas[1]).not.toHaveProperty("pasa");
     });
 
+    // docs/41 D2: los partidos 'liga' (adoptados) no entran al ranking del piloto, ni general ni por fase
+    describe("partidos liga", () => {
+      beforeEach(async () => {
+        await t.db.insert(matches).values({ ...cruce("l1", "Regular Season", 0, 0), source: "espn" });
+        await t.db.insert(prodeMatches).values({ matchId: "l1", fase: "liga", createdAt: AYER, homeGoals90: 2, awayGoals90: 1 });
+        await t.db.insert(users).values(usuario("user-8", "Solo liga"));
+        await t.db.insert(prodePredictions).values([pronostico("user-2", "l1", 2, 1), pronostico("user-8", "l1", 2, 1)]);
+      });
+
+      it("el general no suma sus puntos ni incluye a quien solo pronosticó liga", async () => {
+        const filas = await rankingProde(t.db, {});
+        expect(resumen(filas)).toEqual([[1, "Ana", 9], [2, "Zoe", 5], [3, "Álvaro", 5], [3, "beto", 5], [5, "Luis", 0]]);
+      });
+
+      it("por fase tampoco los cuenta, y la fase liga no es un ranking del piloto", async () => {
+        expect(resumen(await rankingProde(t.db, { fase: "octavos" })).find((f) => f[1] === "Luis")).toEqual([expect.any(Number), "Luis", 0]);
+        expect(resumen(await rankingProde(t.db, { fase: "octavos" })).map((f) => f[1])).not.toContain("Solo liga");
+      });
+
+      it("el ranking de un grupo no cambia de puntos", async () => {
+        await crearGrupo();
+        expect(resumen(await rankingProde(t.db, { grupoId: "g1" }))).toEqual([[1, "Ana", 9], [2, "Luis", 0], [2, "Participante", 0]]);
+      });
+    });
+
     it("marca la fila propia con esVos", async () => {
       const filas = await rankingProde(t.db, { vos: "user-3" });
       expect(filas.filter((f) => f.esVos).map((f) => f.nombre)).toEqual(["Zoe"]);

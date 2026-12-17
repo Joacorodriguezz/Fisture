@@ -186,6 +186,43 @@ Los valores de `metricas.prode` son acumulados al momento de la consulta: convie
 
 Registrar la decisión y su fundamento con las cifras de la última foto.
 
+## 7. Lanzamiento del prode entre amigos
+
+Diseño en `docs/41` (§3.4 métricas, §3.5 lanzamiento, D12 interruptor); reglas en `docs/37` §8. No se repite acá.
+
+**Interruptores** (variables de entorno, rigen tras un deploy; ninguna requiere migración):
+
+| Variable | Efecto de `off` |
+|---|---|
+| `PRODE_AMIGOS` | El prode vuelve al piloto: no se adoptan partidos `liga`, `/prode` muestra solo los cruces curados y la isla de la página del partido no se renderiza. Los datos quedan |
+| `LOGIN_LIVIANO` | El login vuelve a pedir el calendario (los usuarios `not_connected` lo conectan desde `/cuenta`) |
+
+Cortes sin deploy: `prode:resultado_auto` en KV (`docs/40` D3) y `HTML_CACHE=off` apaga también la caché de la tabla del grupo.
+
+**Migraciones:** 0024 (`prode_group_leagues`, `prize`, `start_at`, `updated_at`) y 0025 (`users.signup_source`), ambas solo aditivas; `deploy.yml` y `staging.yml` las aplican antes del código.
+
+**Métricas** (`GET /api/admin/status`, `metricas`, agregadas y sin ids):
+
+- `prode.amigos.semana.personas`: la métrica principal. Personas que pronosticaron en la semana Fisture (por el inicio del partido); `tambienSemanaAnterior` es cuántas de ellas ya habían pronosticado la anterior. Retención semanal = `tambienSemanaAnterior` dividido por las `personas` de la semana anterior (anotar la foto cada martes).
+- `prode.amigos.gruposConCompetencias`, `gruposActivos` (con competencias y al menos 3 integrantes que pronosticaron en la semana) y `medianaIntegrantesActivos`.
+- `prode.amigos.altasPorInvitacion` (`total` y `ultimos7Dias`): cuentas cuyo primer login llegó desde un enlace de invitación (`users.signup_source`). Los usuarios anteriores a la 0025 cuentan como sin origen.
+- `prode.automatizacion.liga` (`adoptados`, `enEspera`): partidos de liga aparte de los del piloto. Un `enEspera` que no baja dispara el mismo issue "Prode: resultados en espera" (`docs/23`).
+- `calendariosNoConectados` (nivel `metricas`): usuarios del login liviano que todavía no conectaron el calendario.
+
+**Criterios para avanzar** (`docs/41` §3.4): Fase 2 a las 4 semanas del lanzamiento con 15 grupos activos, mediana de 5 integrantes y 50 % de retención semanal; Fase 3 con 100 grupos activos o 1.000 personas por semana. Con menos de 5 grupos activos a las 4 semanas: hablar con 5 personas que abandonaron, corregir el ingreso y medir 2 semanas más.
+
+**Checklist de la beta (paso 9, 3 a 5 grupos propios con Premier, La Liga y Serie A):**
+
+1. Staging con las migraciones 0024 y 0025 aplicadas; `/api/health` en `ok` y entrar con sesión a `/prode`.
+2. Crear un grupo con competencias y premio, compartir el enlace y unirse con una cuenta nueva (login liviano, sin calendario): `altasPorInvitacion` sube en 1.
+3. Pronosticar un partido de liga desde `/prode` y otro desde la página pública del partido; el cierre en el inicio.
+4. Terminado un partido, el resultado y los puntos llegan solos (sin tocar el admin) y la tabla de la semana los muestra.
+5. Los pronósticos de los demás aparecen solo con el partido empezado ("Ver pronósticos").
+6. Compartir la tabla por WhatsApp en iPhone y Android; abrir el enlace desde WhatsApp e Instagram (aviso "Abrilo en el navegador" si Google bloquea el login).
+7. "Conectar calendario" desde `/cuenta` y al agregar un partido; el evento nuevo trae la línea "Pronosticá: ...".
+8. Eliminar una cuenta de prueba (admin de un grupo con más integrantes): el grupo pasa al integrante más antiguo y desaparecen sus pronósticos.
+9. Leer `/privacidad` y `/terminos`; mirar `metricas.prode.amigos` y `runsProde` antes y después de un partido; vigilar las lecturas de D1 contra `docs/24` (cuota compartida con staging).
+
 ## Notas de implementación
 
 - Los E2E de `tests/e2e/prode-recorrido.spec.ts` siembran, dentro del escenario `prode` de `scripts/e2e-server.mjs`, una liga inactiva y no destacada (`prode-liga`) con equipos propios, para que ningún otro test ni lista pública vea los cruces. Cada usuario `prode` tiene nombre visible único, un pronóstico exacto sobre el partido terminado y un grupo propio; el escenario `prode-invitado` aporta el segundo usuario.

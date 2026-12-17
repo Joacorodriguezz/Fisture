@@ -3,6 +3,7 @@ import { createDb } from "../../../lib/db";
 import { userTeams } from "../../../../drizzle/schema";
 import { eq, and } from "drizzle-orm";
 import { withApi } from "../../../lib/observability/with-api";
+import { calendarioNoConectado, respuestaCalendarioNoConectado } from "../../../lib/calendar/no-conectado";
 
 export const DELETE: APIRoute = withApi(async ({ params, locals }) => {
   const user = locals.user;
@@ -67,6 +68,9 @@ export const PATCH: APIRoute = withApi(async ({ params, request, locals }) => {
   if (typeof autoSync !== "boolean") {
     return Response.json({ error: "autoSync must be a boolean" }, { status: 400 });
   }
+
+  // Prender el auto-sync sin calendario conectado no haría nada: se pide conectarlo (docs/41 D6)
+  if (autoSync && calendarioNoConectado(user)) return respuestaCalendarioNoConectado(user);
 
   const db = createDb(locals.runtime.env.DB);
 

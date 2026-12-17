@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentTypeValido, decidirAcceso, esMismoOrigen, loginHref, safeNext } from "../../../src/lib/auth/guards";
+import { conectarCalendarioHref, contentTypeValido, decidirAcceso, esMismoOrigen, loginHref, safeNext } from "../../../src/lib/auth/guards";
 
 describe("decidirAcceso: navegación sin sesión", () => {
   const paginasPublicas = [
@@ -37,7 +37,7 @@ describe("decidirAcceso: navegación sin sesión", () => {
     }
   );
 
-  it.each(["/api/health", "/api/auth/login/google", "/api/auth/callback/google", "/api/admin/status", "/api/equipos/buscar"])(
+  it.each(["/api/health", "/api/auth/login/google", "/api/auth/callback/google", "/api/admin/status", "/api/equipos/buscar", "/api/prode/invitacion/Zq3Zq3Zq3Zq3Zq3Zq3Zq3Z"])(
     "API pública o con auth propia %s no se bloquea sin sesión",
     (ruta) => {
       expect(decidirAcceso(ruta, false)).toBe("permitir");
@@ -46,6 +46,8 @@ describe("decidirAcceso: navegación sin sesión", () => {
 
   it("no confunde prefijos parecidos", () => {
     expect(decidirAcceso("/api/healthcheck", false)).toBe("no_autorizado");
+    // Solo la invitación es pública: el resto del prode pide sesión
+    for (const ruta of ["/api/prode/partidos", "/api/prode/pronosticos", "/api/prode/invitaciones", "/api/prode/grupos/unirse"]) expect(decidirAcceso(ruta, false)).toBe("no_autorizado");
     expect(decidirAcceso("/cuentax", false)).toBe("permitir");
   });
 });
@@ -54,6 +56,23 @@ describe("safeNext", () => {
   it("acepta rutas internas con query", () => {
     expect(safeNext("/hoy?fecha=2026-10-21&solo=mios")).toBe("/hoy?fecha=2026-10-21&solo=mios");
     expect(safeNext("/equipos/12")).toBe("/equipos/12");
+  });
+
+  it("conserva el ancla (#pronostico, docs/41 D8): el destino sigue siendo interno", () => {
+    expect(safeNext("/partidos/m1#pronostico")).toBe("/partidos/m1#pronostico");
+    expect(safeNext("/hoy?solo=mios#x")).toBe("/hoy?solo=mios#x");
+    expect(safeNext("/login#x")).toBeNull();
+  });
+
+  it("un ancla hostil no saca del mismo origen", () => {
+    for (const hostil of ["/x#\\evil.com", "/x#%0aevil", "/x#\nevil", "/x#\tevil", "//evil.com#x", "/\\evil.com#x"]) {
+      const r = safeNext(hostil);
+      if (r !== null) expect(new URL(r, "https://fisture.com").origin, hostil).toBe("https://fisture.com");
+    }
+    for (const r of [safeNext("/x#//evil.com"), safeNext("/x#javascript:alert(1)")]) {
+      expect(r === null || r.startsWith("/x#")).toBe(true);
+      if (r) expect(new URL(r, "https://fisture.com").origin).toBe("https://fisture.com");
+    }
   });
 
   it("rechaza vacíos y rutas no relativas", () => {
@@ -202,5 +221,22 @@ describe("loginHref", () => {
     expect(loginHref()).toBe("/login");
     expect(loginHref("//evil.com")).toBe("/login");
     expect(loginHref("/login")).toBe("/login");
+  });
+});
+
+describe("conectarCalendarioHref (docs/41 D6)", () => {
+  it("lleva al inicio del flujo con el proveedor y la página a la que volver, con el ancla", () => {
+    expect(conectarCalendarioHref("google", "/partidos/p1#pronostico")).toBe("/api/auth/calendario/google?next=" + encodeURIComponent("/partidos/p1#pronostico"));
+    expect(conectarCalendarioHref("microsoft", "/equipos/river")).toBe("/api/auth/calendario/microsoft?next=" + encodeURIComponent("/equipos/river"));
+  });
+
+  it("sin destino seguro no manda next", () => {
+    expect(conectarCalendarioHref("google")).toBe("/api/auth/calendario/google");
+    expect(conectarCalendarioHref("google", "//evil.com")).toBe("/api/auth/calendario/google");
+    expect(conectarCalendarioHref("google", "/api/admin")).toBe("/api/auth/calendario/google");
+  });
+
+  it("un proveedor desconocido cae en Google y nunca se refleja en la ruta", () => {
+    expect(conectarCalendarioHref("../../evil")).toBe("/api/auth/calendario/google");
   });
 });

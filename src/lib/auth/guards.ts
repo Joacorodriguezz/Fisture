@@ -4,7 +4,7 @@
 const PAGINAS_PROTEGIDAS = ["/cuenta"];
 
 // APIs que no requieren sesión de usuario (tienen su propia autenticación o son de lectura pública)
-const APIS_PUBLICAS = ["/api/auth", "/api/admin", "/api/health", "/api/equipos/buscar"];
+const APIS_PUBLICAS = ["/api/auth", "/api/admin", "/api/health", "/api/equipos/buscar", "/api/prode/invitacion"];
 
 function coincide(pathname: string, prefijos: string[]): boolean {
   return prefijos.some((p) => pathname === p || pathname.startsWith(p + "/"));
@@ -89,7 +89,15 @@ export function safeNext(raw: string | null | undefined): string | null {
   if (url.origin !== "http://interno.invalid") return null;
   // No volver a las pantallas de login ni a endpoints de API
   if (/^\/(login|api)(\/|$)/.test(url.pathname)) return null;
-  return url.pathname + url.search;
+  // El ancla se conserva (docs/41 D8: volver a #pronostico); no cambia el destino: sigue siendo una ruta interna
+  return url.pathname + url.search + url.hash;
+}
+
+// Inicio de "Conectar calendario" (docs/41 D6), con la página a la que volver. Solo proveedores conocidos
+export function conectarCalendarioHref(provider: string, next?: string | null): string {
+  const proveedor = provider === "microsoft" ? "microsoft" : "google";
+  const destino = safeNext(next);
+  return `/api/auth/calendario/${proveedor}${destino ? `?next=${encodeURIComponent(destino)}` : ""}`;
 }
 
 // URL de login que recuerda a dónde volver (si el destino es seguro)

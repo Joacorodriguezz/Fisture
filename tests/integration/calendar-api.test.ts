@@ -50,6 +50,37 @@ describe("API del calendario con servicio, clientes y D1 reales", () => {
     });
   });
 
+  describe("POST: calendario sin conectar (docs/41 D6)", () => {
+    const usuarioSin = () => ({ ...fixtures.user, calendarAuthStatus: "not_connected" });
+
+    it.each([
+      ["un partido", { matchId: "superclasico" }],
+      ["varios (sincronizar todo)", { matchIds: ["superclasico", "missing"] }],
+    ])("%s: responde 409 calendario_no_conectado, con el proveedor, sin llamar al proveedor ni escribir en D1", async (_caso, body) => {
+      const res = await agregar(body, usuarioSin() as any);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "calendario_no_conectado", provider: "google" });
+      expect(http.requests).toHaveLength(0);
+      expect(await filasSync()).toHaveLength(0);
+    });
+
+    it("un cuerpo inválido sigue dando 400", async () => {
+      expect((await agregar({}, usuarioSin() as any)).status).toBe(400);
+    });
+
+    it("DELETE también responde 409 sin llamar al proveedor", async () => {
+      const res = await quitar("superclasico", usuarioSin() as any);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "calendario_no_conectado" });
+      expect(http.requests).toHaveLength(0);
+    });
+
+    it("reauth_required no es not_connected: sigue por el camino de siempre", async () => {
+      const res = await agregar({ matchId: "superclasico" }, { ...fixtures.user, calendarAuthStatus: "reauth_required" } as any);
+      expect(res.status).toBe(200);
+    });
+  });
+
   describe("POST: resultados", () => {
     it("ids duplicados se procesan una vez y responden 200 con identificador de request", async () => {
       const res = await agregar({ matchIds: ["superclasico", "superclasico"] });

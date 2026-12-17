@@ -10,6 +10,8 @@ export interface PartidoSeed {
   inicio: number;
   status?: string;
   excluido?: boolean;
+  // Fase del vínculo; sin ella, 'cuartos' (cruce curado). 'liga': adoptado por un pronóstico (docs/41 D1)
+  fase?: string;
 }
 
 export interface EventoOpts {
@@ -45,7 +47,7 @@ export async function sembrarPartidos(db: Database, partidos: PartidoSeed[]) {
       round: "Fecha guardada",
       source: "espn",
     });
-    await db.insert(prodeMatches).values({ matchId: `m-${p.id}`, fase: "cuartos", createdAt: AHORA, excludedAt: p.excluido ? AHORA.getTime() : null });
+    await db.insert(prodeMatches).values({ matchId: `m-${p.id}`, fase: p.fase ?? "cuartos", createdAt: AHORA, excludedAt: p.excluido ? AHORA.getTime() : null });
   }
 }
 

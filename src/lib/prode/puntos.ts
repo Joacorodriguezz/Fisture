@@ -6,15 +6,19 @@
 import { and, eq, inArray, isNotNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { matches, prodeGroupMembers, prodeMatches, prodePredictions } from "../../../drizzle/schema";
 import type { Database } from "../db";
+import { FASE_LIGA, FASES_ELIMINATORIA } from "./horario";
 import { puntosDelPartido, PUNTOS_EXACTO, SOURCE_MANUAL, type Lado } from "./reglas";
 
 export interface FiltroPuntos {
-  /** Fase (`matches.round`): octavos, cuartos, semifinal o final. */
+  /** Fase (`prode_matches.fase`). Sin fase, solo cuentan las de eliminatoria: los `liga` quedan afuera (docs/41 D2). */
   fase?: string;
   /** Solo los miembros del grupo; incluye en 0 a los que todavía no puntuaron. */
   grupoId?: string;
   /** Solo ese usuario; aparece en 0 si todavía no puntuó. */
   userId?: string;
+  /** Solo partidos que empezaron en [desde, hasta) (ms epoch; hasta exclusivo). */
+  desde?: number;
+  hasta?: number;
 }
 
 /**
@@ -54,6 +58,12 @@ export interface PuntosProde {
 // lectura ignora todo lo automático, incluso lo ya confirmado. Cada handler lo lee y pasa el booleano.
 export function resultadoAutoHabilitado(env: { PRODE_RESULTADO_AUTO?: string } | undefined): boolean {
   return env?.PRODE_RESULTADO_AUTO?.trim().toLowerCase() !== "off";
+}
+
+// Interruptor del prode entre amigos (docs/41 D12): con PRODE_AMIGOS=off (rige tras un deploy) no se adoptan
+// partidos y las listas muestran solo los cruces curados. Cada handler lo lee y pasa el booleano.
+export function prodeAmigosHabilitado(env: { PRODE_AMIGOS?: string } | undefined): boolean {
+  return env?.PRODE_AMIGOS?.trim().toLowerCase() !== "off";
 }
 
 // Un automático puntúa solo si está confirmado (docs/40 §4.3)
@@ -107,6 +117,30 @@ export const pasaEfectivo = (auto = true) => {
   ELSE NULL END`;
 };
 
+// Un partido puntúa (docs/40 R4): con fase de eliminatoria, con marcador a 90' y equipo que pasó; en un `liga`
+// (docs/41 D2) alcanza el marcador a 90' efectivo, sin equipo que pasó. Excluido da marcador NULL, así que no puntúa.
+export const puntuaSql = (auto = true) => {
+  const local = goles90Local(auto);
+  const visitante = goles90Visitante(auto);
+  return sql<number>`(CASE WHEN ${prodeMatches.fase} = ${FASE_LIGA}
+    THEN ${local} IS NOT NULL AND ${visitante} IS NOT NULL
+    ELSE ${pasaEfectivo(auto)} IS NOT NULL END)`;
+};
+
+// Qué partidos del prode cuentan en un grupo (docs/41 D3 y §5.2). Con competencias en el grupo: los del prode
+// (liga o eliminatoria) de esas competencias que empezaron desde start_at (NULL = sin límite). Sin competencias
+// (el piloto): solo los cruces curados de eliminatoria, como siempre. matches.date_time está en segundos.
+export const cuentaEnGrupoSql = (grupoId: string) => {
+  const eliminatoria = sql.join(FASES_ELIMINATORIA.map((f) => sql`${f}`), sql`, `);
+  const ligasDelGrupo = sql`SELECT league_id FROM prode_group_leagues WHERE group_id = ${grupoId}`;
+  const startAt = sql`(SELECT start_at FROM prode_groups WHERE id = ${grupoId})`;
+  return sql<number>`(CASE WHEN EXISTS (${ligasDelGrupo})
+    THEN (${prodeMatches.fase} = ${FASE_LIGA} OR ${prodeMatches.fase} IN (${eliminatoria}))
+      AND ${matches.leagueId} IN (${ligasDelGrupo})
+      AND (${startAt} IS NULL OR ${matches.dateTime} * 1000 >= ${startAt})
+    ELSE ${prodeMatches.fase} IN (${eliminatoria}) END)`;
+};
+
 /** Pasadas estas horas desde el inicio, un partido terminado sin resultado efectivo está en espera (docs/40 D5). */
 export const ESPERA_MS = 6 * 60 * 60_000;
 
@@ -117,7 +151,7 @@ export const enEsperaSql = (auto: boolean, ahora: number) => sql<number>`(
   AND ${matches.status} = 'finished'
   AND ${prodeMatches.excludedAt} IS NULL
   AND ${matches.dateTime} * 1000 < ${ahora - ESPERA_MS}
-  AND ${pasaEfectivo(auto)} IS NULL)`;
+  AND NOT ${puntuaSql(auto)})`;
 
 /**
  * Solo puntúa un partido del prode `finished` con ambos goles a 90' cargados y con equipo que pasó
@@ -135,9 +169,15 @@ export async function puntosPorUsuario(db: Database, filtro: FiltroPuntos = {}, 
     eq(matches.status, "finished"),
     isNotNull(local),
     isNotNull(visitante),
-    isNotNull(pasaReal),
+    sql`${puntuaSql(auto)}`,
   ];
+  // Sin fase pedida, el prode del piloto: solo los cruces de eliminatoria (docs/41 D2). Con grupo, lo que cuenta
+  // en ese grupo (D3): sus competencias si las tiene, y si no, el piloto
   if (filtro.fase !== undefined) condiciones.push(eq(prodeMatches.fase, filtro.fase));
+  if (filtro.grupoId !== undefined) condiciones.push(sql`${cuentaEnGrupoSql(filtro.grupoId)}`);
+  else if (filtro.fase === undefined) condiciones.push(inArray(prodeMatches.fase, [...FASES_ELIMINATORIA]));
+  if (filtro.desde !== undefined) condiciones.push(sql`${matches.dateTime} * 1000 >= ${filtro.desde}`);
+  if (filtro.hasta !== undefined) condiciones.push(sql`${matches.dateTime} * 1000 < ${filtro.hasta}`);
   if (filtro.userId !== undefined) condiciones.push(eq(prodePredictions.userId, filtro.userId));
   const delGrupo =
     filtro.grupoId !== undefined
@@ -170,7 +210,8 @@ export async function puntosPorUsuario(db: Database, filtro: FiltroPuntos = {}, 
     const { marcador, extra, total } = puntosDelPartido(
       { local: f.homeGoals, visitante: f.awayGoals, pasa: pasaPronostico },
       { local: f.homeScore!, visitante: f.awayScore! },
-      f.pasaReal
+      // En un liga no hay extra por quién pasa, ni cuando el marcador a 90' tiene ganador
+      f.fase === FASE_LIGA ? null : f.pasaReal
     );
     return { userId: f.userId, matchId: f.matchId, fase: f.fase, puntos: total, marcador, extra, exacto: marcador === PUNTOS_EXACTO, acierto: marcador > 0 };
   });

@@ -31,6 +31,18 @@ describe("sincronizarEnLotes", () => {
     expect(progreso).toEqual([0, 6, 12]);
     expect(r).toMatchObject({ ok: 14, fallo: 0, limitado: false });
   });
+  it("ante un 409 calendario_no_conectado frena, no manda más lotes y devuelve el proveedor para ofrecer conectarlo", async () => {
+    const enviar = vi.fn(async () => Response.json({ error: "calendario_no_conectado", provider: "microsoft" }, { status: 409 }));
+    const r = await sincronizarEnLotes(ids(20), { enviar, tamano: 6 });
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ ok: 0, sinCalendario: true, proveedor: "microsoft", limitado: false });
+  });
+  it("un 409 que no es del calendario cuenta como lote fallido y sigue", async () => {
+    const enviar = vi.fn(async () => Response.json({ error: "otra_cosa" }, { status: 409 }));
+    const r = await sincronizarEnLotes(ids(12), { enviar, tamano: 6 });
+    expect(enviar).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: 0, fallo: 12, sinCalendario: false });
+  });
   it("ante un 429 frena, no manda más lotes y conserva Retry-After", async () => {
     const enviar = vi
       .fn()

@@ -9,8 +9,9 @@ export interface DatosEstadoOAuth {
   codeVerifier: string;
   provider: string;
   next: string | null;
-  // "link": el usuario con sesión vincula otro proveedor desde Configuración (docs/18). Por defecto "login"
-  intent?: "login" | "link";
+  // "link": el usuario con sesión vincula otro proveedor desde Configuración (docs/18). "calendar": conecta el
+  // calendario de una identidad suya (docs/41 D6). Por defecto "login"
+  intent?: "login" | "link" | "calendar";
   userId?: string;
 }
 
@@ -59,7 +60,7 @@ export async function leerEstado(
   cookie: string | undefined,
   esperado: { state: string; provider: string },
   ahora = Date.now()
-): Promise<{ codeVerifier: string; next: string | null; intent: "login" | "link"; userId: string | null } | null> {
+): Promise<{ codeVerifier: string; next: string | null; intent: "login" | "link" | "calendar"; userId: string | null } | null> {
   if (!cookie) return null;
   const partes = cookie.split(".");
   if (partes.length !== 2) return null;
@@ -85,7 +86,7 @@ export async function leerEstado(
   if (payload.state !== esperado.state || payload.provider !== esperado.provider) return null;
   if (typeof payload.codeVerifier !== "string") return null;
 
-  // Un valor desconocido se trata como login: nunca como un permiso de vincular
-  const intent = payload.intent === "link" && typeof payload.userId === "string" ? "link" : "login";
-  return { codeVerifier: payload.codeVerifier, next: payload.next ?? null, intent, userId: intent === "link" ? payload.userId! : null };
+  // Un valor desconocido se trata como login: nunca como un permiso de vincular ni de conectar el calendario
+  const intent = (payload.intent === "link" || payload.intent === "calendar") && typeof payload.userId === "string" ? payload.intent : "login";
+  return { codeVerifier: payload.codeVerifier, next: payload.next ?? null, intent, userId: intent === "login" ? null : payload.userId! };
 }

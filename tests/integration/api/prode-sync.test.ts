@@ -143,6 +143,20 @@ describe("POST /api/admin/prode/sync", () => {
       expect((await vinculo()).autoConfirmadoAt).toBe(inicio + 20 * H);
     });
 
+    // docs/41 paso 2: un partido liga adoptado por un pronóstico entra en las pasadas y se confirma con la regla A
+    it("un partido liga adoptado entra en las pendientes y se confirma con la regla A", async () => {
+      await sembrar({ id: 1, inicio, fase: "liga" });
+      publicar(1);
+      en(inicio + 2 * H);
+      expect((await consultaPendientes(t.db, AHORA.getTime() + 2 * H)).map((p) => p.matchId)).toEqual(["m-1"]);
+      expect((await llamar()).body).toMatchObject({ trabajo: true, partidos: 1 });
+      expect(await vinculo()).toMatchObject({ fase: "liga", autoRegla: "A", autoConfirmadoAt: null });
+      en(inicio + 2 * H + 15 * MIN);
+      expect((await llamar()).body).toMatchObject({ trabajo: true, confirmados: 1 });
+      expect(await vinculo()).toMatchObject({ fase: "liga", autoHomeGoals90: 2, autoAwayGoals90: 1, autoRegla: "A" });
+      expect((await vinculo()).autoConfirmadoAt).not.toBeNull();
+    });
+
     it("un excluido nunca; un cruce manual tampoco", async () => {
       await sembrar({ id: 1, inicio: inicio - 4 * H, excluido: true }, { id: 2, inicio: inicio - 4 * H });
       await t.DB.prepare("UPDATE matches SET source = 'manual' WHERE id = 'm-2'").run();

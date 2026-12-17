@@ -14,7 +14,14 @@ const PRODE_CERO = {
   integrantesPorGrupo: { promedio: 0, maximo: 0 },
   partidos: { abiertos: 0, cerrados: 0, conResultado: 0 },
   pronosticos: 0,
-  automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0 },
+  automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0, liga: { adoptados: 0, enEspera: 0 } },
+  amigos: {
+    gruposConCompetencias: 0,
+    gruposActivos: 0,
+    medianaIntegrantesActivos: 0,
+    semana: { personas: 0, tambienSemanaAnterior: 0 },
+    altasPorInvitacion: { total: 0, ultimos7Dias: 0 },
+  },
 };
 
 describe("getMetricas", () => {
@@ -30,6 +37,7 @@ describe("getMetricas", () => {
       eventosEnCalendarios: 0,
       equiposSeguidos: 0,
       calendariosSinAcceso: 0,
+      calendariosNoConectados: 0,
       prode: PRODE_CERO,
     });
   });
@@ -44,20 +52,23 @@ describe("getMetricas", () => {
       { userId: "viejo", teamId: "river" },
     ]);
     await t.db.update(users).set({ calendarAuthStatus: "reauth_required" }).where(eq(users.id, "viejo"));
+    // Entró con el login liviano y nunca conectó el calendario (docs/41 D6): aparte de los que perdieron el acceso
+    await t.db.insert(users).values({ id: "liviano", provider: "google", providerId: "p-liviano", email: "liviano@example.test", calendarAuthStatus: "not_connected" });
     await t.db.insert(calendarSyncs).values([
       { userId: user.id, matchId: "superclasico", provider: "google", status: "synced" },
       { userId: "viejo", matchId: "superclasico", provider: "google", status: "detached" },
     ]);
 
     expect(await getMetricas(t.db, Date.now() + 60_000)).toEqual({
-      usuarios: 3,
-      registrosUltimos7Dias: 2,
-      registrosUltimos30Dias: 2,
+      usuarios: 4,
+      registrosUltimos7Dias: 3,
+      registrosUltimos30Dias: 3,
       usuariosConEquipos: 2,
       usuariosConPartidos: 1,
       eventosEnCalendarios: 1,
       equiposSeguidos: 3,
       calendariosSinAcceso: 1,
+      calendariosNoConectados: 1,
       prode: PRODE_CERO,
     });
   });
@@ -104,10 +115,36 @@ describe("getMetricas", () => {
       partidos: { abiertos: 1, cerrados: 2, conResultado: 2 },
       pronosticos: 6,
       // El cruce manual y los que no terminaron no entran; pm-sem es adoptado, terminado y corregido a mano
-      automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 1, corregidos: 0, enEspera: 1, excluidos: 0 },
+      automatizacion: { automaticos: { A: 0, B: 0 }, manuales: 1, corregidos: 0, enEspera: 1, excluidos: 0, liga: { adoptados: 0, enEspera: 0 } },
+      // Sin grupos con competencias; los tres pronosticaron en la semana (los partidos son de esta semana Fisture)
+      amigos: { ...PRODE_CERO.amigos, semana: { personas: 3, tambienSemanaAnterior: 0 } },
     });
     const json = JSON.stringify(prode);
     for (const dato of [user.id, other.id, "user-3", "g1", "Los pibes", "AAAA", "Ana", "eva@example.test"]) expect(json).not.toContain(dato);
+  });
+
+  it("las métricas del piloto no cuentan los partidos liga ni sus pronósticos (docs/41 D2)", async () => {
+    const { user, other } = await seedApp(t.db);
+    const ahora = AHORA.getTime();
+    const base = { homeTeamId: "river", awayTeamId: "boca", leagueId: "test-league", source: "espn" };
+    await t.db.insert(matches).values([
+      { ...base, id: "ml-fin", externalId: "t:lf", status: "finished", dateTime: new Date(ahora - DIA_MS) },
+      { ...base, id: "ml-fut", externalId: "t:lu", status: "scheduled", dateTime: new Date(ahora + DIA_MS) },
+      { ...base, id: "mc-fut", externalId: "t:cu", status: "scheduled", dateTime: new Date(ahora + DIA_MS) },
+    ]);
+    await t.db.insert(prodeMatches).values([
+      { matchId: "ml-fin", fase: "liga", createdAt: AHORA, closedAt: ahora, homeGoals90: 1, awayGoals90: 1 },
+      { matchId: "ml-fut", fase: "liga", createdAt: AHORA },
+      { matchId: "mc-fut", fase: "cuartos", createdAt: AHORA },
+    ]);
+    const p = (userId: string, matchId: string) => ({ userId, matchId, homeGoals: 1, awayGoals: 0, createdAt: AHORA, updatedAt: AHORA });
+    await t.db.insert(prodePredictions).values([p(user.id, "mc-fut"), p(user.id, "ml-fin"), p(user.id, "ml-fut"), p(other.id, "ml-fut")]);
+    const { prode } = await getMetricas(t.db, ahora);
+    expect(prode.participantes).toBe(1);
+    expect(prode.pronosticos).toBe(1);
+    expect(prode.participantesPorFase).toEqual({ octavos: 0, cuartos: 1, semifinal: 0, final: 0 });
+    expect(prode.partidos).toEqual({ abiertos: 1, cerrados: 0, conResultado: 0 });
+    expect(prode.automatizacion).toEqual({ automaticos: { A: 0, B: 0 }, manuales: 0, corregidos: 0, enEspera: 0, excluidos: 0, liga: { adoptados: 2, enEspera: 0 } });
   });
 
   it("cuenta como abiertos solo los partidos que todavía admiten pronósticos", async () => {
@@ -168,7 +205,7 @@ describe("getMetricas", () => {
       await t.db.insert(prodeMatches).values({ matchId: id, fase: "octavos", createdAt: AHORA, ...vinculo });
     }
     const { prode } = await getMetricas(t.db, AHORA.getTime());
-    expect(prode.automatizacion).toEqual({ automaticos: { A: 2, B: 1 }, manuales: 7, corregidos: 4, enEspera: 3, excluidos: 1 });
+    expect(prode.automatizacion).toEqual({ automaticos: { A: 2, B: 1 }, manuales: 7, corregidos: 4, enEspera: 3, excluidos: 1, liga: { adoptados: 0, enEspera: 0 } });
     // Con el automático apagado nada es automático y lo que dependía de él pasa a espera
     expect((await getMetricas(t.db, AHORA.getTime(), false)).prode.automatizacion).toMatchObject({ automaticos: { A: 0, B: 0 }, enEspera: 7, corregidos: 4 });
     const json = JSON.stringify(prode.automatizacion);

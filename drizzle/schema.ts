@@ -30,7 +30,8 @@ export const users = sqliteTable(
     // Última vez que el sync de calendarios atendió al usuario (epoch ms; NULL = nunca). Ordena la
     // rotación: el menos atendido va primero (docs/17 D4).
     calendarReconciledAt: integer("calendar_reconciled_at"),
-    // 'ok' | 'reauth_required': con 'reauth_required' el calendario perdió acceso y el sync lo salta
+    // 'ok' | 'reauth_required' | 'not_connected': con 'reauth_required' el calendario perdió acceso y el sync lo salta;
+    // 'not_connected' es el login liviano (docs/41 D6): nunca dio el permiso y el sync también lo salta
     // hasta que el usuario vuelva a iniciar sesión.
     calendarAuthStatus: text("calendar_auth_status").notNull().default("ok"),
     // Cuándo terminó (o salteó) el onboarding de /bienvenida. NULL = todavía no lo vio (docs/31 D13).
@@ -38,6 +39,8 @@ export const users = sqliteTable(
     // Nombre visible del prode (posiciones y grupos). NULL = no lo eligió. Validado por
     // lib/prode/nombre-visible.ts; nunca se loguea.
     displayName: text("display_name"),
+    // Cómo llegó el alta: 'invitacion' (primer login con next a /prode/unirse, docs/41 §3.4) o NULL. Solo se escribe al crear
+    signupSource: text("signup_source"),
   },
   (table) => ({
     calendarReconciledIdx: index("idx_users_calendar_reconciled").on(table.calendarReconciledAt),
@@ -418,6 +421,10 @@ export const prodeGroups = sqliteTable("prode_groups", {
     .notNull()
     .references(() => users.id, { onDelete: "restrict" }),
   createdAt: integer("created_at").notNull(), // epoch ms
+  // Prode entre amigos (migración 0024, docs/41 D3 y D11). Nullable: los grupos del piloto no los tienen.
+  prize: text("prize"), // premio, texto libre de hasta 80 caracteres
+  startAt: integer("start_at"), // epoch ms; NULL = sin límite (grupos del piloto)
+  updatedAt: integer("updated_at"), // epoch ms; clave de caché de la tabla
 });
 
 export const prodeGroupMembers = sqliteTable(
@@ -434,6 +441,23 @@ export const prodeGroupMembers = sqliteTable(
   (table) => ({
     pk: primaryKey({ columns: [table.groupId, table.userId] }),
     userIdx: index("prode_group_members_user_idx").on(table.userId),
+  })
+);
+
+// Competencias de un grupo (migración 0024, docs/41 D3). Sin filas, el grupo cuenta solo los cruces curados.
+export const prodeGroupLeagues = sqliteTable(
+  "prode_group_leagues",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => prodeGroups.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => leagues.id, { onDelete: "cascade" }),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.groupId, table.leagueId] }),
+    leagueIdx: index("prode_group_leagues_league_idx").on(table.leagueId),
   })
 );
 
