@@ -1,0 +1,449 @@
+# 41 - Prode entre amigos (TDD)
+
+> Technical Design Document. Estado: **aprobado para implementar** (16/12/2026). Es la evolución del prode
+> piloto de playoffs: no lo reemplaza, lo generaliza. Reglas del piloto en `docs/37`, lanzamiento y operación
+> en `docs/38`, diseño en `docs/39`, resultados automáticos en `docs/40`. Este documento no repite esas
+> decisiones: dice qué se reutiliza tal cual, qué cambia y qué es nuevo. Incluye el plan de producto (fases y
+> criterios para avanzar); el detalle técnico cubre la Fase 1.
+
+## 1. Contexto y problema
+
+### 1.1 Qué pasa hoy
+
+1. Fisture resuelve "no perderse el partido", y ese dolor es chico. Una búsqueda en X de "me olvidé que
+   jugaba" casi no devuelve resultados (16/12/2026), y Promiedos, SofaScore y las apps de los clubes ya
+   avisan.
+2. El calendario es un producto de un solo jugador: no hay motivo para volver ni para invitar a nadie.
+   @fistureapp tiene 3 seguidores, 10 posts y ninguna interacción visible (16/12/2026).
+3. Se descartó agregar el canal de TV: la televisación se define pocos días antes y cambia, y cargarla a mano
+   no escala.
+4. **El prode piloto ya está en producción** (release #117, 16/12/2026): nombre visible, grupos privados con
+   invitación, pronósticos con cierre irreversible, puntos 3/1/0 + quién pasa, rankings general, por fase y por
+   grupo, y resultados automáticos desde ESPN (`prode-sync.yml`). Pero está atado a los **playoffs del
+   Clausura**: solo juegan los cruces que el admin carga o adopta uno por uno (`prode_matches`, `docs/39` D2), y
+   el torneo termina en diciembre.
+
+### 1.2 La oportunidad
+
+En Argentina casi todo grupo de amigos, de facultad o de oficina tiene un prode, y alguien lo lleva a mano en
+una planilla o en el grupo de WhatsApp: junta los pronósticos, carga los resultados, suma los puntos y publica
+la tabla. Ese organizador tiene un problema real que se repite cada fecha.
+
+Fisture ya tiene casi todo para automatizarlo: 15 competencias sincronizadas, el motor del piloto (cierre,
+puntos, ranking, resultados a 90' automáticos) y un canal de aviso que ninguna app de prode tiene, el
+calendario del usuario. Lo que falta es que el prode deje de depender del admin: que cualquier grupo elija
+sus competencias y juegue todos sus partidos, todas las semanas.
+
+### 1.3 La idea
+
+Fisture pasa de "el fixture en tu calendario" a **la previa de cada partido**: cuándo se juega (calendario),
+quién acierta (prode) y la tabla para cargar a los amigos (compartir).
+
+Principios:
+
+1. **El grupo es la unidad de crecimiento.** Cada grupo trae entre 5 y 20 personas.
+2. **El cliente es el organizador.** Todo lo que hoy hace a mano lo hace Fisture, y el admin de Fisture no
+   interviene salvo por excepción (`docs/38` §3.5).
+3. **El calendario es la notificación.** Sin app ni push: el evento del partido trae el link para pronosticar.
+4. **Fisture alimenta el WhatsApp del grupo, no lo reemplaza.** Sin chat propio: la tabla se comparte al grupo.
+5. **Sin plata.** Ni apuestas, ni pozos, ni cuotas, ni tienda de puntos.
+
+### 1.4 Qué se reutiliza del piloto y qué falta
+
+| Pieza | Estado | En este TDD |
+| --- | --- | --- |
+| Nombre visible (`users.display_name`, `nombre-visible.ts`) | Hecho | Se reutiliza; reemplaza al "apodo" del borrador anterior |
+| Pronósticos (`prode_predictions`, PK `(user_id, match_id)`, `guardarPronostico` atómico) | Hecho | Se reutiliza: un pronóstico cuenta en todos los grupos |
+| Cierre irreversible (`closed_at`, `cierraPronostico`) | Hecho | Se reutiliza sin cambios |
+| Reglas y desempate (`reglas.ts`: 3/1/0, +1 quién pasa, exactos, aciertos) | Hecho | Se reutiliza; quién pasa solo en eliminatorias curadas (D2) |
+| Puntos calculados al leer (`puntos.ts`, `docs/39` D1) | Hecho | Se reutiliza; se suma filtro por grupo y por semana |
+| Resultado a 90' automático y pasadas (`docs/40`, `prode-sync.yml`) | Hecho | Se reutiliza; las pasadas cubren también los partidos de liga |
+| Grupos (`prode_groups`, código de 128 bits, tope 10 por dueño, borrado de cuenta) | Hecho | Se amplía: competencias, premio, inicio, tope de integrantes |
+| Ranking general, por fase y por grupo | Hecho | General y por fase quedan para los playoffs; los grupos suman tabla semanal |
+| Qué partidos son del prode | Solo los que carga o adopta el admin | **Nuevo**: adopción perezosa al pronosticar (D1) |
+| Login | Pide escribir el calendario | **Nuevo**: login liviano (D6) |
+| Pronosticar desde la página del partido y desde el calendario | No existe | **Nuevo** (D8) |
+| Compartir la tabla | No existe | **Nuevo** (D9) |
+| Pronosticar antes de iniciar sesión | No existe | **Nuevo** (D10) |
+
+### 1.5 Brechas en el código actual
+
+1. **El login pide permiso de escritura sobre el calendario** (`lib/auth/iniciar.ts`: `calendar.events` en
+   Google y `Calendars.ReadWrite` en Microsoft, con `prompt=consent`). Para un invitado al prode es una barrera:
+   le piden editar su calendario para anotar tres resultados. La app de Google está verificada desde el
+   05/11/2026, así que no hay tope de 100 usuarios; pedir menos scopes en el login no cambia la configuración
+   de la pantalla de consentimiento y no exige reverificar (D6).
+2. `registrarLogin` (`lib/auth/identity.ts`) deja `calendar_auth_status = 'ok'` en cada login, sin mirar qué
+   scopes se otorgaron.
+3. `guardarPronostico` exige que el partido tenga fila en `prode_matches`: hoy no se puede pronosticar un
+   partido de liga.
+4. Los grupos no tienen competencias, premio ni inicio: cuentan todo el prode.
+5. Las páginas con sesión no pasan por la caché del HTML (`docs/35`), y el SSR ya supera a veces los 10 ms de
+   CPU del plan Free (`docs/24`). Las pantallas nuevas tienen que ser livianas.
+
+## 2. Objetivos y no objetivos
+
+Objetivos de producto (Fase 1):
+
+- Un organizador arma el prode de su grupo, eligiendo competencias, en menos de un minuto, y no tiene que hacer
+  nada más durante el torneo.
+- Un invitado pasa del link de WhatsApp a su primer pronóstico en menos de un minuto, sin dar permisos sobre su
+  calendario.
+- La tabla se actualiza sola la misma noche de cada partido (ya lo hacen las pasadas de `docs/40`).
+- Listo para el arranque del torneo argentino 2027.
+
+Objetivos técnicos:
+
+- Que cualquier partido futuro de una competencia destacada se pueda pronosticar, sin carga del admin.
+- Grupos con competencias propias, tabla semanal y general, sobre las tablas del piloto (solo migraciones
+  aditivas).
+- Login sin permisos de calendario, y conexión del calendario como paso aparte.
+- Dentro del plan Free: sin subrequests ni lecturas de D1 proporcionales a la cantidad de usuarios.
+
+No objetivos:
+
+- Dinero en cualquier forma: apuestas, pozos administrados por Fisture, cuotas, afiliados de casas de apuestas.
+- Tienda o canje de puntos. Premios puestos por Fisture en las fases 1 y 2.
+- Chat, app nativa, notificaciones push, resultados minuto a minuto, fantasy, canales de TV.
+- Más competencias. Quién pasa en partidos de liga o en cruces de ida y vuelta.
+- Cambiar las reglas de puntaje o de cierre del piloto.
+
+## 3. Plan de producto
+
+### 3.1 Fases
+
+| Fase | Qué incluye | Para qué | Cuándo |
+| --- | --- | --- | --- |
+| 0. Validación | 5 entrevistas a organizadores de prode; probar 3 apps de prode; reclutar 3 a 5 grupos beta. La verificación de Google ya está (05/11/2026) | No construir a ciegas | En paralelo con los pasos 1 a 3 |
+| 1. Prode entre amigos | Pronosticar cualquier partido destacado, grupos con competencias, tabla semanal y general, link en el calendario, compartir por WhatsApp, login liviano | Probar que los grupos se arman y vuelven cada semana | Beta a mediados de enero con ligas europeas; lanzamiento con la primera fecha del torneo 2027 |
+| 2. Visibilidad afuera de los grupos | "Fisture del día" (ranking diario) con grilla para compartir; pronóstico de la comunidad en las páginas públicas; tabla de hinchadas; imagen de la tabla | Crecer fuera de los grupos: X y Google | Si se cumple el criterio 1 |
+| 3. Comunidades y premios | Grupos grandes (peñas, filiales, bares, streamers); premios con sponsor y bases legales | Distribución por comunidades que ya existen | Si se cumple el criterio 2, con revisión legal previa |
+
+### 3.2 "Fisture del día" (Fase 2, fuera de este TDD)
+
+Ranking diario sobre los mismos pronósticos: hasta 5 partidos por día elegidos solos (competencias destacadas,
+equipos con más seguidores, prioridad de `docs/36` como desempate). Al terminar, cada uno comparte su resultado
+como grilla sin revelar marcadores (🟩 exacto, 🟨 acierto, ⬛ error) y suma una racha. Tendrá su propio TDD.
+
+### 3.3 Premios, en orden
+
+1. **Fase 1: el premio lo pone el grupo.** Texto libre ("el último paga el asado"). Fisture solo muestra la
+   tabla.
+2. **Fases 1 y 2: reconocimiento.** Campeón de la semana, rachas. Costo cero.
+3. **Fase 3: premio con sponsor.** Antes hace falta consultar a un abogado (regulación de juegos de cada
+   provincia, LOTBA e IPLyC, aunque la participación sea gratis; impuesto a los premios de concursos deportivos,
+   Ley 20.630), bases y condiciones, mayoría de edad y verificación del ganador.
+
+Descartado: canjear puntos por productos (costo futuro, cuentas falsas, riesgo legal).
+
+### 3.4 Métricas y criterios para avanzar
+
+Métrica principal: **personas que pronosticaron en la semana** (semana Fisture, D4).
+
+Se agregan a `metricas.prode` de `/api/admin/status`, agregadas y sin ids (`getMetricasProde`):
+
+- grupos con competencias y grupos activos (al menos 3 integrantes con pronósticos en la semana);
+- mediana de integrantes por grupo activo;
+- personas que pronosticaron en la semana y cuántas también la semana anterior;
+- altas que llegaron por una invitación (primer login con `next` a `/prode/unirse`);
+- usuarios con `calendar_auth_status = 'not_connected'`, aparte de `calendariosSinAcceso`;
+- partidos de liga adoptados y en espera (se suman a `automatizacion`).
+
+| Criterio | Para pasar a | Umbral inicial |
+| --- | --- | --- |
+| 1 | Fase 2 | A las 4 semanas del lanzamiento: 15 grupos activos, mediana de 5 integrantes y 50 % de retención semanal |
+| 2 | Fase 3 | 100 grupos activos o 1.000 personas por semana |
+
+Si a las 4 semanas hay menos de 5 grupos activos: hablar con 5 personas que abandonaron, corregir el ingreso y
+medir 2 semanas más antes de decidir. Los umbrales se ajustan con los datos del primer mes.
+
+### 3.5 Lanzamiento y distribución
+
+- **Beta, a mediados de enero:** 3 a 5 grupos propios con Premier, La Liga y Serie A.
+- **Lanzamiento con la primera fecha del torneo 2027** (confirmar cuando AFA publique el fixture).
+- **Canales:** grupos propios; filiales y cuentas de hinchas de Estudiantes; grupos de la facultad.
+- **@fistureapp:** tabla de hinchadas, el resultado que nadie acertó. Corregir el banner (`fisture.com.ar` →
+  `fisture.com`).
+- **Visibilidad como desarrollador:** contar la construcción en X y LinkedIn (separar identidad de permisos en
+  OAuth; un prode completo dentro del plan gratis de Cloudflare).
+
+## 4. Decisiones
+
+**D1. Adopción perezosa: un partido entra al prode cuando alguien lo pronostica.** Hoy un partido es del prode
+si tiene fila en `prode_matches` (`docs/39` D2), y esa fila sostiene el cierre (`closed_at`), el resultado a 90'
+y las pasadas. Para no perder nada de eso, `guardarPronostico` crea la fila si falta, en el mismo `db.batch` y
+antes del INSERT condicional del pronóstico: `INSERT OR IGNORE INTO prode_matches (match_id, fase, created_at)
+SELECT ... FROM matches JOIN leagues WHERE leagues.is_featured = 1 ...` con
+`fase = 'liga'`. Solo se adoptan partidos futuros, `scheduled` o `postponed`, de competencias destacadas.
+
+- **Por qué**: el costo (pasadas de `docs/40` D4, lecturas de los pendientes) crece con los partidos que alguien
+  pronosticó, no con todo el fixture. Un partido que nadie pronosticó no gasta nada.
+- **Descartado**: adoptar en el sync todo el fixture de las competencias destacadas (miles de filas y pasadas
+  sin pronósticos); adoptar al crear un grupo (un grupo nuevo sin pronósticos ya generaría pasadas); quitar la
+  dependencia de `prode_matches` (habría que reescribir cierre, puntos y pasadas, que funcionan).
+- Un partido de ida o vuelta (`RONDA_CON_VUELTA` sobre `matches.round`, `partidos.ts`) también se adopta con `fase = 'liga'`: puntúa el marcador a 90' de ese partido,
+  sin quién pasa. La exclusión de `docs/38` §3.4 (`partido_con_vuelta`) sigue valiendo solo para la adopción
+  curada con fase de eliminatoria.
+
+**D2. `fase = 'liga'`: sin quién pasa.** Los partidos adoptados por D1 llevan `fase = 'liga'` (la columna es
+texto sin `CHECK`; no hace falta migración). En ellos:
+
+- no se pide "¿quién pasa?" al pronosticar un empate, y `pasa` se rechaza (400 `pasa_no_aplica`);
+- el partido puntúa con el marcador a 90' efectivo, sin esperar equipo que pasó (R4 de `docs/40` se aplica solo
+  a las fases de eliminatoria). Es un cambio en la expresión de `pasaEfectivo` y en la condición de "puntúa" de
+  `puntos.ts`, no en `reglas.ts`;
+- el ranking general y por fase del piloto **no** los cuentan: siguen siendo el prode de los playoffs curados
+  (`fase IN ('octavos','cuartos','semifinal','final')`). La regla del ranking general se escribe explícita.
+- Los cruces curados por el admin no cambian.
+
+**D3. Grupos con competencias.** Tabla nueva `prode_group_leagues (group_id, league_id)`. Un partido cuenta en
+un grupo si su competencia está en el grupo y su inicio es igual o posterior a `prode_groups.start_at`.
+
+- **Compatibilidad**: un grupo sin competencias (todos los del piloto) sigue contando solo los cruces curados de
+  los playoffs, como hoy. Nada del piloto cambia de puntaje.
+- `start_at` por defecto es la creación del grupo; `NULL` (grupos del piloto) es "sin límite". Cuentan también
+  los pronósticos que un integrante hizo antes de unirse: son válidos porque cerraron antes de cada partido.
+- Competencias por defecto de un grupo nuevo: las destacadas de los equipos que sigue el creador; si no sigue
+  ninguno, Liga Profesional. Se pueden cambiar al crear y después.
+- **Premio**: `prode_groups.prize`, texto libre de hasta 80 caracteres, con la misma validación de
+  `nombre-visible.ts` (sin URLs, sin invisibles ni bidi).
+- **Tope de integrantes**: 200 por grupo (`MAX_INTEGRANTES`), atómico como el tope de grupos (`docs/39` D8:
+  `INSERT ... SELECT ... WHERE (SELECT count(*) ...) < 200`). Los grupos grandes son la Fase 3.
+- **Admin = dueño** (`owner_id`, como hoy; un solo admin en la Fase 1). Puede renombrar, cambiar el premio y
+  las competencias, regenerar el código y sacar integrantes. Cambiar las competencias reordena la tabla (los
+  puntos se calculan al leer); se avisa en la pantalla.
+
+**D4. Semana Fisture de martes a lunes, en hora argentina.** Cada grupo con competencias tiene tabla de la
+semana y tabla general. Martes a lunes agrupa las copas de mitad de semana con la fecha local, que va de viernes
+a lunes. Función pura `semanaFisture(ms)` en `horario.ts`, que ya maneja la hora argentina.
+
+- **Descartado**: lunes a domingo (parte la fecha argentina en dos) y la "fecha" de cada competencia
+  (`matches.round` no es uniforme entre proveedores; se puede sumar para la Liga Profesional en la Fase 2).
+
+**D5. Pronósticos ajenos visibles solo después del inicio.** La vista del grupo muestra los pronósticos de los
+demás integrantes solo para partidos cerrados (`cierraPronostico`). La API nunca los devuelve antes.
+
+**D6. Login liviano.** El login pide solo `openid email profile` (Microsoft suma `User.Read`, que exige Graph
+para leer `/me`). El calendario se conecta después, desde Configuración, el onboarding o al agregar un partido,
+con autorización incremental: en Google, `include_granted_scopes=true` con `calendar.events`; en Microsoft,
+consentimiento dinámico de `Calendars.ReadWrite offline_access`. Usa el flujo de vínculo existente
+(`iniciarAutorizacion` con un `intent` nuevo, `calendar`) para no duplicar el manejo de estado.
+
+- Un usuario sin permiso de calendario queda con `calendar_auth_status = 'not_connected'` (valor nuevo; la
+  columna es texto). La reconciliación ya filtra por `= 'ok'` (`calendar/reconcile.ts`), así que lo saltea.
+- `registrarLogin` deja de forzar `'ok'`: lo pone solo si el proveedor otorgó el scope de calendario (Google
+  devuelve `scope` en la respuesta de tokens; Microsoft, también). Un usuario con calendario ya conectado que
+  vuelve a iniciar sesión con el login liviano **no** pasa a `not_connected`: si no se otorgó el scope en este
+  login, el estado no se toca.
+- Agregar un partido al calendario sin calendario conectado lleva a "Conectar calendario" y vuelve al partido.
+- No cambia la pantalla de consentimiento registrada en Google (mismos scopes declarados): no hay que
+  reverificar la app.
+- **Descartado**: mantener el login con calendario (barrera para los invitados); cuentas anónimas con apodo y
+  cookie (identidad paralela, se pierde al cambiar de navegador, facilita el abuso). Se reevalúa si el login
+  resulta la principal caída del embudo.
+
+**D7. Qué partidos ve cada uno en `/prode`.** La lista de pronósticos suma, a los cruces curados, los partidos
+futuros (próximos 10 días) de las competencias de sus grupos y de las de los equipos que sigue, tengan o no fila
+en `prode_matches`. Es una consulta sobre `matches` por `league_id` y `date_time` con el índice existente, con
+tope de 60 partidos. La jornada de `ProdePronosticos` (Hoy, Próxima fecha, Próximos) se reutiliza.
+
+**D8. Pronosticar desde la página del partido y desde el calendario.**
+
+- Página pública del partido: isla `ProdePartido` en `#pronostico` que pide el estado del usuario por API
+  (`GET /api/prode/pronosticos?partidos=<id>`). El HTML cacheado sigue igual para todos (`docs/35`).
+- La descripción de los eventos nuevos o actualizados suma "Pronosticá: <URL del partido>#pronostico" (con
+  `rutaPublica`), y lo mismo el `.ics`. Los eventos existentes no se reescriben: gastaría la capacidad de la
+  reconciliación (`docs/17`) en un cambio de texto.
+- Se usa `#pronostico` y no un parámetro de query, porque una query no permitida saltea la caché del HTML.
+
+**D9. Compartir.** En la Fase 1, un texto armado para WhatsApp (Web Share API o `wa.me`) con la tabla de la
+semana del grupo, armado en el navegador por una función pura `textoParaCompartir(tabla)`. Las imágenes son
+Fase 2 y se dibujan en el navegador con canvas, nunca en el Worker (10 ms de CPU).
+
+**D10. Pronosticar antes de iniciar sesión.** El invitado ve el grupo y los partidos en `/prode/unirse/[codigo]`
+y carga pronósticos sin cuenta. Se guardan en `localStorage` y se envían al volver del login (`PUT` normal: el
+servidor rechaza los cerrados con 409 y la pantalla los informa como no guardados). Así el login llega cuando la
+persona ya puso algo de su parte. Es recortable si no llega a tiempo (§8).
+
+**D11. Tabla del grupo calculada al leer, con caché.** La tabla semanal y la general salen de la consulta de
+`puntosPorUsuario` con un filtro nuevo de grupo (competencias, `start_at`) y de rango de fechas. Se guarda en la
+Cache API con una clave formada por el grupo, la semana, el `id` del último run de `kind = 'prode'` o
+`'leagues'` que cambió resultados, y `prode_groups.updated_at` (columna nueva, cambia al entrar o salir alguien
+o al editar las competencias). Las visitas repetidas no leen D1.
+
+- **Descartado en la Fase 1**: persistir los puntos (`docs/39` D1 ya lo descartó; corregir un resultado
+  tendría que reprocesar).
+
+**D12. Interruptor `PRODE_AMIGOS`.** Variable (`on` por defecto, `off` tras un deploy, como `HTML_CACHE`):
+con `off`, `guardarPronostico` no adopta partidos (D1), `/prode` muestra solo los cruces curados y la isla de
+la página del partido no se renderiza. El piloto sigue funcionando. Los datos quedan.
+
+**D13. Borrado de cuenta y privacidad.** `deleteAccount` ya borra pronósticos y membresías y transfiere los
+grupos (`docs/39` D8); se agrega `prode_group_leagues` por cascada. `/privacidad` explica qué ven los otros
+integrantes (nombre visible, pronósticos después del inicio, puntos) y `/terminos`, que Fisture no da premios.
+
+## 5. Modelo de datos
+
+### 5.1 Migración `0024_prode_amigos.sql` (solo agrega)
+
+```sql
+CREATE TABLE IF NOT EXISTS prode_group_leagues (
+  group_id  TEXT NOT NULL REFERENCES prode_groups(id) ON DELETE CASCADE,
+  league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  PRIMARY KEY (group_id, league_id)
+);
+CREATE INDEX IF NOT EXISTS prode_group_leagues_league_idx ON prode_group_leagues (league_id);
+
+ALTER TABLE prode_groups ADD COLUMN prize TEXT;          -- hasta 80 caracteres (D3)
+ALTER TABLE prode_groups ADD COLUMN start_at INTEGER;    -- ms; NULL = sin límite (grupos del piloto)
+ALTER TABLE prode_groups ADD COLUMN updated_at INTEGER;  -- ms; clave de caché (D11)
+```
+
+`prode_matches.fase = 'liga'` y `users.calendar_auth_status = 'not_connected'` son valores nuevos en columnas
+de texto existentes: no necesitan migración.
+
+### 5.2 Consultas clave
+
+Partidos que cuentan en un grupo (se agrega como filtro a `puntosPorUsuario`):
+
+```sql
+-- grupo con competencias
+JOIN prode_group_leagues gl ON gl.group_id = :grupo AND gl.league_id = m.league_id
+WHERE pm.fase = 'liga' OR pm.fase IN (...)          -- cualquier partido del prode de esas competencias
+  AND (g.start_at IS NULL OR m.date_time * 1000 >= g.start_at)
+  AND m.date_time * 1000 >= :desde AND m.date_time * 1000 < :hasta   -- semana, si se pide
+-- grupo sin competencias (piloto): solo pm.fase IN ('octavos','cuartos','semifinal','final'), como hoy
+```
+
+La expresión exacta respeta las unidades de `matches.date_time` que ya usa `puntos.ts`.
+
+## 6. Pantallas y API
+
+Pantallas:
+
+- `/prode`: tus grupos y los partidos para pronosticar (D7). Con sesión.
+- `/prode/grupos` (existente): crear un grupo suma competencias (con las sugeridas de D3) y premio opcional.
+- `/prode/unirse/[codigo]` (existente): sin sesión muestra el nombre del grupo, cuántos son, el premio y los
+  partidos para pronosticar (D10). `noindex`.
+- `/prode/grupos/[id]` (existente): suma tabla de la semana (con selector de semana) y general, pronósticos de
+  los demás en partidos cerrados (D5), botón de compartir (D9) y, para el dueño, edición.
+- Página pública del partido: isla `#pronostico` (D8).
+- `/cuenta`: "Conectar calendario" (D6).
+
+API. Todo con `withApi` y política de tasa en `lib/rate-limit/policies.ts`:
+
+| Método y ruta | Cambio | Política |
+| --- | --- | --- |
+| `PUT /api/prode/pronosticos` | Acepta partidos de competencias destacadas sin fila en `prode_matches` (D1); 400 `pasa_no_aplica` en `liga` | La existente |
+| `GET /api/prode/pronosticos?partidos=…` | Nuevo filtro por ids (hasta 20) para la isla del partido | Lectura con sesión |
+| `GET /api/prode/partidos` | Nuevo: partidos para pronosticar de D7 | Lectura con sesión |
+| `POST /api/prode/grupos` | Suma `ligas` (1 a 15 ids destacados) y `premio` | La existente |
+| `PATCH /api/prode/grupos/[id]` | Nuevo: nombre, premio, ligas, `regenerarCodigo` (dueño) | `mutation` |
+| `DELETE /api/prode/grupos/[id]/integrantes/[n]` | Nuevo: salir o sacar a alguien (dueño). El integrante se identifica por su posición en la lista del grupo, nunca por id de usuario (`docs/39` D7) | `mutation` |
+| `GET /api/prode/grupos/[id]/tabla?semana=…` | Nuevo: tabla semanal o general con la caché de D11 | Lectura con sesión |
+| `GET /api/prode/grupos/[id]/pronosticos?partido=…` | Nuevo: pronósticos de los integrantes en un partido cerrado (D5) | Lectura con sesión |
+| `GET /api/auth/calendario/[provider]` | Nuevo: autorización incremental del calendario (D6) | La de login |
+
+## 7. Estrategia de tests (test primero)
+
+Rojo, verde, refactor en cada paso, con la D1 efímera de Miniflare como el resto de la suite.
+
+Unitarios:
+
+- `semanaFisture(ms)`: martes 00:00 a lunes 23:59:59 ART, bordes del lunes a la noche y del martes a la
+  madrugada, cambio de año.
+- `textoParaCompartir(tabla)`: posiciones compartidas, nombres con tildes, largo máximo.
+- Validación de premio y de lista de ligas.
+- `scopesOtorgados(respuesta)`: detecta el scope de calendario en Google y Microsoft.
+
+Integración:
+
+- Adopción perezosa: pronosticar un partido destacado futuro crea la fila `liga` y el pronóstico en un batch;
+  repetir no duplica; un partido no destacado, empezado o cancelado da 409 sin crear la fila; `pasa` en `liga`
+  da 400; el piloto sigue igual (un cruce curado no cambia de fase).
+- Puntos: un partido `liga` empatado puntúa sin equipo que pasó; un cruce curado empatado sigue esperando; el
+  ranking general y por fase no cuentan partidos `liga`.
+- Pasadas (`docs/40` D4): un partido `liga` adoptado entra en las pendientes y se confirma con la regla A; el
+  presupuesto de subrequests sigue dentro de 45.
+- Grupos: crear con ligas y premio; ligas no destacadas, 400; tope de 200 integrantes atómico; solo el dueño
+  edita; sacar a alguien; un grupo del piloto sin ligas no cambia su tabla.
+- Tabla: filtra competencias, `start_at` y semana; incluye pronósticos anteriores a unirse; desempate de
+  `docs/37` §6; la caché se invalida al cambiar resultados, integrantes o ligas.
+- Privacidad: antes del cierre la API nunca devuelve pronósticos ajenos; ninguna respuesta lleva ids de usuario
+  ni emails.
+- Login liviano: sin scope de calendario el usuario nuevo queda `not_connected`; la reconciliación lo saltea;
+  conectar el calendario lo pasa a `ok`; un usuario `ok` que entra con el login liviano sigue `ok`.
+- Borrado de cuenta: incluye `prode_group_leagues`.
+- Regla automática (CLAUDE.md, "Errores de agentes"): si el diseño encuentra un error repetible, se agrega su
+  test de lectura de código en `tests/unit/`.
+
+E2E (Playwright, escritorio y móvil, con axe):
+
+- Organizador: crea el grupo con competencias, copia el link y ve la tabla semanal.
+- Invitado: abre `/prode/unirse/[codigo]`, pronostica sin cuenta, inicia sesión con el proveedor simulado y
+  encuentra sus pronósticos guardados y su nombre en la tabla.
+- La página pública del partido sigue saliendo de la caché para anónimos (`x-fisture-cache`) con la isla.
+
+Manual, antes del lanzamiento: abrir el link de invitación desde WhatsApp, Instagram y X en iPhone y Android.
+Google bloquea el login en navegadores embebidos (`disallowed_useragent`): si pasa, mostrar "Abrilo en el
+navegador".
+
+## 8. Plan de implementación
+
+Cada paso es un PR a `development` (squash and merge), con sus tests escritos primero. Lo implementa el agente
+`ejecutor` paso por paso; la sesión principal revisa cada informe y el `revisor` mira el diff antes del PR.
+
+| Paso | Qué | Notas |
+| --- | --- | --- |
+| 1 | Migración 0024, `fase = 'liga'` en `puntos.ts` (sin quién pasa, fuera del ranking general y por fase), `semanaFisture` | Modelo y reglas; no cambia nada visible |
+| 2 | Adopción perezosa en `guardarPronostico` (D1), `pasa_no_aplica`, `GET /api/prode/partidos` y lista de `/prode` (D7), interruptor `PRODE_AMIGOS` (D12) | Ya se puede jugar sin grupos. Verificar que las pasadas cubren los `liga` |
+| 3 | Grupos con ligas, premio, `start_at`, tope de integrantes, `PATCH` y sacar integrantes (D3) | |
+| 4 | Tabla semanal y general del grupo con caché (D11), pronósticos ajenos tras el cierre (D5), compartir por WhatsApp (D9) | El núcleo del MVP |
+| 5 | Isla en la página del partido y link en eventos y `.ics` (D8) | |
+| 6 | Login liviano y "Conectar calendario" (D6) | Independiente; actualizar `/ayuda` y `/privacidad` |
+| 7 | Pronosticar antes del login (D10) | Recortable |
+| 8 | `/privacidad`, `/terminos`, métricas de §3.4, actualización de `docs/37` y `docs/38` | Requisito para abrir al público |
+| 9 | Beta privada con 3 a 5 grupos y ligas europeas; correcciones | |
+
+Si no llega a tiempo, se lanza sin el paso 7 (pidiendo el login antes de pronosticar). Los pasos 6 y 8 no se
+recortan.
+
+Calendario tentativo, desde el 16/12/2026: pasos 1 a 3 hasta el 5/1; pasos 4 a 8 hasta el 16/1; beta desde el
+17/1; lanzamiento con la primera fecha del torneo 2027; criterio 1 a las 4 semanas.
+
+## 9. Despliegue y rollback
+
+- La migración 0024 solo agrega una tabla y tres columnas nullable. `deploy.yml` y `staging.yml` la aplican
+  antes del código, y el código anterior la ignora. A diferencia de la 0017, el código nuevo sobre una D1 sin
+  la 0024 falla solo en las rutas de grupos, no en todo request con sesión; igual se respeta el orden.
+- `PRODE_AMIGOS=off` (D12) vuelve al piloto tras un deploy. Los datos quedan. Los partidos `liga` ya adoptados
+  siguen en las pasadas hasta terminar; si hiciera falta cortarlas, `prode:resultado_auto=off` (`docs/40` D3).
+- Login liviano: el rollback es volver a pedir los scopes de calendario en el login. Los usuarios con
+  `not_connected` conectan el calendario desde `/cuenta`.
+- Variables nuevas: `PRODE_AMIGOS` (opcional). Migración nueva: 0024. Se declaran en "Despliegue y riesgos" del
+  PR que las introduce.
+
+## 10. Riesgos
+
+| Riesgo | Mitigación |
+| --- | --- |
+| Muchos partidos `liga` adoptados un fin de semana: las pasadas no entran en 45 subrequests | Las pasadas piden un scoreboard por competencia, no por partido (`docs/40` D4); los partidos de liga terminan en 90' (regla A, sin `summary`). Tope de 3 competencias por corrida: lo pendiente pasa a la siguiente (15 min). Test de presupuesto con 10 partidos de 3 ligas |
+| Lecturas de D1 por la consulta de pendientes al crecer `prode_matches` | La consulta filtra por ventana de horario; índice si `wrangler d1 insights` lo pide. Vigilar contra la cuota compartida con staging (memoria del proyecto) |
+| Lecturas por las tablas de grupo | Caché de D11; vigilar `/api/admin/status` contra el umbral de `docs/24` |
+| ESPN informa mal un resultado de liga | Lista blanca de estados, confirmación en dos lecturas, corrección y `excluir` por excepción (`docs/40`) |
+| Google bloquea el login en navegadores embebidos | Prueba manual (§7) y aviso "Abrilo en el navegador" |
+| Arranque en frío y semanas sin fútbol local | Ligas europeas y copas, competencias por grupo, lanzamiento con el torneo |
+| CPU de 10 ms en páginas con sesión | Islas livianas, cálculos en SQL, caché de la tabla. Si funciona, Workers Paid (USD 5 por mes, `docs/24` §3) |
+| Más usuarios con calendario de los que atiende la reconciliación | Palancas de `docs/17`; el login liviano además reduce los calendarios conectados por inercia |
+| Nombres de grupo, premios o nombres visibles ofensivos | Grupos privados en la Fase 1; validación existente; en la Fase 2, filtro y botón para reportar |
+| Querer hacer todo a la vez | Criterios para avanzar (§3.4); cada fase nueva con su TDD |
+
+## 11. Decisiones abiertas
+
+- ¿Un grupo puede tener más de un admin? (Fase 1: no.)
+- ¿Los partidos `liga` deberían sumar quién pasa en las finales a partido único de copas (por ejemplo, la final
+  de la Libertadores)? Hoy esas finales se curan a mano con su fase.
+
+## 12. Notas de implementación
+
+_(Vacía. Se completa al terminar, con los desvíos respecto de este diseño.)_
