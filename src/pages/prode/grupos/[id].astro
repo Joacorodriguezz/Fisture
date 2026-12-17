@@ -6,13 +6,19 @@ import BarraSeccion from "../../../components/tribuna/BarraSeccion.astro";
 import ProdeNav from "../../../components/tribuna/ProdeNav.astro";
 import ProdeGrupos from "../../../components/islands/ProdeGrupos";
 import ProdeRanking from "../../../components/islands/ProdeRanking";
+import ProdeTablaGrupo from "../../../components/islands/ProdeTablaGrupo";
 import { loginHref } from "../../../lib/auth/guards";
+import { createDb } from "../../../lib/db";
+import { resumenGrupo } from "../../../lib/prode/grupos";
 
 const { id } = Astro.params;
 const user = Astro.locals.user;
 if (!user) {
   return Astro.redirect(loginHref(`/prode/grupos/${id}`));
 }
+// Con competencias, la tabla semanal y general (docs/41); sin ellas, el ranking del piloto como siempre.
+// Un ajeno cae en la pantalla del piloto, donde las islas muestran el mismo "no sos integrante"
+const resumen = id ? await resumenGrupo(createDb(Astro.locals.runtime.env.DB), user.id, id) : null;
 ---
 
 <Layout title="Grupo del prode - FISTURE" pagina={9} noindex>
@@ -29,7 +35,9 @@ if (!user) {
 
     <div style="display:flex;flex-direction:column">
       <BarraSeccion tono="tinta">Posiciones</BarraSeccion>
-      <ProdeRanking client:visible url={`/api/prode/grupos/${id}/ranking`} />
+      {resumen?.conLigas
+        ? <ProdeTablaGrupo client:visible grupoId={id!} grupoNombre={resumen.nombre} />
+        : <ProdeRanking client:visible url={`/api/prode/grupos/${id}/ranking`} />}
     </div>
   </div>
 </Layout>

@@ -57,7 +57,9 @@ export const PATCH: APIRoute = withApi(async ({ params, request, locals }) => {
   }
   if (Object.keys(cambios).length === 0) return json({ error: "sin_cambios" }, 400);
 
-  if (!(await actualizarGrupo(db, user.id, id, cambios))) return json({ error: "Not found" }, 404);
+  const editado = await actualizarGrupo(db, user.id, id, cambios);
+  if (editado === "ligas_invalidas") return json({ error: "ligas_invalidas" }, 409);
+  if (!editado) return json({ error: "Not found" }, 404);
   locals.logger?.info("prode_grupo_editado");
   return json(await detalleGrupo(db, user.id, id));
 }, { rateLimit: ["mutation_ip", "mutation"] });

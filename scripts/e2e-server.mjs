@@ -105,7 +105,7 @@ try {
   }
   const sessions = [];
   for (const project of ["desktop", "mobile", "webkit-mobile"]) {
-    for (const scenario of ["delete-account", "delete-cancel", "follow", "preferences", "calendar", "logout", "navigation", "errors", "list-add", "calendar-states", "responsive-menu", "responsive-today", "responsive-today-chip", "responsive-today-mine", "quit", "unlink", "prode", "prode-invitado"]) {
+    for (const scenario of ["delete-account", "delete-cancel", "follow", "preferences", "calendar", "logout", "navigation", "errors", "list-add", "calendar-states", "responsive-menu", "responsive-today", "responsive-today-chip", "responsive-today-mine", "quit", "unlink", "prode", "prode-invitado", "prode-tabla"]) {
       for (let retry = 0; retry <= 1; retry++) {
         const id = `${project}-${scenario}-${retry}`;
         sql.push(`INSERT INTO users (id, email, name, provider, provider_id) VALUES ('${id}', '${id}@example.test', 'Persona E2E', 'google', '${id}');`);
@@ -124,6 +124,23 @@ try {
             sql.push(`INSERT INTO prode_groups (id, name, invite_code, owner_id, created_at) VALUES ('grupo-${id}', 'Grupo sembrado ${id}', '${codigoInvitacion}', '${id}', ${now});`);
             sql.push(`INSERT INTO prode_group_members (group_id, user_id, joined_at) VALUES ('grupo-${id}', '${id}', ${now});`);
           }
+        }
+        if (scenario === "prode-tabla") {
+          // Grupo con competencia (docs/41): un partido de liga terminado 2-1 en la semana actual, con el pronóstico
+          // 2-1 del dueño (3 puntos) y 1-0 de un amigo del grupo (1 punto). Cada usuario tiene su partido y su grupo.
+          const dia = 86_400_000;
+          const local = now - 3 * 3_600_000;
+          const medianoche = local - (((local % dia) + dia) % dia);
+          const desdeSemana = medianoche - ((new Date(medianoche).getUTCDay() - 2 + 7) % 7) * dia + 3 * 3_600_000;
+          const inicio = Math.max(Math.floor(now / 1000) - 3600, Math.floor(desdeSemana / 1000) + 1);
+          sql.push(`UPDATE users SET display_name = 'Tabla ${id}' WHERE id = '${id}';`);
+          sql.push(`INSERT INTO users (id, email, name, provider, provider_id, display_name) VALUES ('amigo-${id}', 'amigo-${id}@example.test', 'Amigo E2E', 'google', 'amigo-${id}', 'Amigo ${id}');`);
+          sql.push(`INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, status, source) VALUES ('tabla-${id}', 'e2e:tabla-${id}', 'prode-a', 'prode-b', 'prode-liga', ${inicio}, 'finished', 'espn');`);
+          sql.push(`INSERT INTO prode_matches (match_id, fase, created_at, home_goals_90, away_goals_90) VALUES ('tabla-${id}', 'liga', ${now}, 2, 1);`);
+          sql.push(`INSERT INTO prode_predictions (user_id, match_id, home_goals, away_goals, created_at, updated_at) VALUES ('${id}', 'tabla-${id}', 2, 1, ${now}, ${now}), ('amigo-${id}', 'tabla-${id}', 1, 0, ${now}, ${now});`);
+          sql.push(`INSERT INTO prode_groups (id, name, invite_code, owner_id, created_at, start_at, updated_at) VALUES ('grupo-${id}', 'Grupo tabla ${id}', '${randomBytes(16).toString("base64url")}', '${id}', ${now}, NULL, ${now});`);
+          sql.push(`INSERT INTO prode_group_leagues (group_id, league_id) VALUES ('grupo-${id}', 'prode-liga');`);
+          sql.push(`INSERT INTO prode_group_members (group_id, user_id, joined_at) VALUES ('grupo-${id}', '${id}', ${now}), ('grupo-${id}', 'amigo-${id}', ${now});`);
         }
         if (scenario === "unlink") {
           // Dos proveedores vinculados: Google es el calendario activo y Microsoft se puede desvincular

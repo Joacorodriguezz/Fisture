@@ -17,6 +17,9 @@ export interface FiltroRanking {
   grupoId?: string;
   /** Usuario que mira: su fila sale con `esVos`. No filtra. */
   vos?: string;
+  /** Solo partidos que empezaron en [desde, hasta) (ms epoch). */
+  desde?: number;
+  hasta?: number;
 }
 
 export interface FilaRanking {
@@ -28,6 +31,9 @@ export interface FilaRanking {
   esVos: boolean;
 }
 
+/** Fila con el id del usuario: solo para uso interno (la caché de la tabla del grupo). Nunca sale por la API. */
+export type FilaConId = Omit<FilaRanking, "esVos"> & { userId: string };
+
 /**
  * Ranking ordenado con `compararParticipantes`. La posición es de competición estándar (1, 2, 2, 4):
  * se comparte cuando coinciden puntos, exactos y aciertos; el nombre solo ordena la tabla (docs/37 §6).
@@ -35,7 +41,12 @@ export interface FilaRanking {
  * tenga o no resultado confirmado: quien aún no puntuó figura en 0. El de grupo, a todos los integrantes.
  */
 export async function rankingProde(db: Database, filtro: FiltroRanking = {}, auto = true): Promise<FilaRanking[]> {
-  const { fase, grupoId, vos } = filtro;
+  const filas = await rankingConIds(db, filtro, auto);
+  return filas.map(({ userId, ...fila }) => ({ ...fila, esVos: userId === filtro.vos }));
+}
+
+export async function rankingConIds(db: Database, filtro: FiltroRanking = {}, auto = true): Promise<FilaConId[]> {
+  const { fase, grupoId, desde, hasta } = filtro;
   const ids =
     grupoId !== undefined
       ? db.select({ userId: prodeGroupMembers.userId }).from(prodeGroupMembers).where(eq(prodeGroupMembers.groupId, grupoId))
@@ -46,7 +57,7 @@ export async function rankingProde(db: Database, filtro: FiltroRanking = {}, aut
           .where(fase !== undefined ? eq(prodeMatches.fase, fase) : inArray(prodeMatches.fase, [...FASES_ELIMINATORIA]));
 
   const [{ usuarios }, nombres] = await Promise.all([
-    puntosPorUsuario(db, { fase, grupoId }, auto),
+    puntosPorUsuario(db, { fase, grupoId, desde, hasta }, auto),
     db.select({ id: users.id, nombre: users.displayName }).from(users).where(inArray(users.id, ids)),
   ]);
 
@@ -62,7 +73,7 @@ export async function rankingProde(db: Database, filtro: FiltroRanking = {}, aut
   return ordenados.map((u, i) => {
     const previo = ordenados[i - 1];
     if (!previo || previo.puntos !== u.puntos || previo.exactos !== u.exactos || previo.aciertos !== u.aciertos) posicion = i + 1;
-    return { posicion, nombre: u.nombre, puntos: u.puntos, exactos: u.exactos, aciertos: u.aciertos, esVos: u.userId === vos };
+    return { userId: u.userId, posicion, nombre: u.nombre, puntos: u.puntos, exactos: u.exactos, aciertos: u.aciertos };
   });
 }
 

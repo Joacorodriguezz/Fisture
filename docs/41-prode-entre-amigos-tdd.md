@@ -446,4 +446,71 @@ Calendario tentativo, desde el 16/12/2026: pasos 1 a 3 hasta el 5/1; pasos 4 a 8
 
 ## 12. Notas de implementación
 
-_(Vacía. Se completa al terminar, con los desvíos respecto de este diseño.)_
+Desvíos respecto del diseño, por paso (se completa a medida que se implementa).
+
+**Paso 1 (modelo y reglas)**
+
+- `puntuaSql` es una expresión nueva en `puntos.ts`: un `liga` puntúa con el marcador a 90' efectivo; el resto, con
+  el equipo que pasó. `enEsperaSql` la reutiliza.
+- Sin fase pedida, `puntosPorUsuario` filtra explícitamente a `FASES_ELIMINATORIA` (así los `liga` quedan fuera del
+  ranking general y por fase del piloto).
+- `crearGrupo` tuvo que listar las columnas nuevas en su `INSERT ... SELECT` (`prize`, `start_at`, `updated_at`).
+
+**Paso 2 (adopción perezosa y lista)**
+
+- La adopción usa `db.$client.batch`: drizzle no acepta SQL crudo en `db.batch`.
+- No se adoptan cruces con `source = 'manual'`.
+- La lista de `/prode` es plana: la jornada (Hoy, Próxima fecha, Próximos) no existía en la isla y no se agregó.
+- Los `liga` pronosticados se siguen viendo hasta 3 días después del partido.
+- `GET /api/prode/mis-puntos?fase=liga` existe y "Tus puntos" suma el prode del piloto y los `liga`.
+- Con `PRODE_AMIGOS=off`, un `liga` ya adoptado da 404; un `liga` excluido por el admin no acepta pronósticos.
+- El listado admin de partidos muestra también los `liga`.
+
+**Paso 3 (grupos con ligas)**
+
+- `GET /api/prode/ligas` (nuevo, no figuraba en §6): competencias elegibles y las sugeridas. Las sugeridas salen de
+  `teams.league_id` (una sola consulta), así que un hincha de Boca no recibe la Libertadores, solo la liga de su equipo.
+- El orden de los integrantes es `joined_at` y después `user_id`: la posición `n` de `DELETE .../integrantes/[n]` tiene
+  que ser estable.
+- Sacar a un integrante exige el `nombre` que el cliente vio en esa posición (400 `falta_nombre`); si ya no coincide,
+  409 `integrante_cambio`.
+- El paso 3 se escribió sin fase roja (tests y código juntos); los pasos siguientes sí la tuvieron.
+
+**Paso 4 (tabla, pronósticos ajenos y compartir)**
+
+- *Filtro de grupo*: `cuentaEnGrupoSql` (`puntos.ts`) decide en una sola expresión SQL si el grupo tiene competencias
+  (liga o eliminatoria de esas competencias desde `start_at`) o es del piloto (solo eliminatoria). `puntosPorUsuario`
+  y `rankingProde` aceptan `desde`/`hasta` (ms; `matches.date_time` está en segundos y se multiplica por 1000). Con
+  grupo y `fase` juntos rigen los dos filtros. El ranking viejo del grupo (`/ranking`) ahora aplica el mismo filtro.
+- *Tabla*: `GET /api/prode/grupos/[id]/tabla?alcance=semana|general&semana=<ms|actual>` (por defecto semana actual).
+  Devuelve `{alcance, semana, total, filas, partidos}`; `semana` es `null` en la general. `partidos` (no estaba en
+  §6) son los partidos de la semana con pronósticos de integrantes (con equipos, inicio, estado y resultado a 90'):
+  la pantalla los necesita para ofrecer "Ver pronósticos" y evita otro endpoint. Tope 60. Las filas no llevan ids; el
+  tope de 100 de `recortarRanking` no se aplica (un grupo tiene a lo sumo 200).
+- *Caché (D11)*: Cache API con TTL 120 s. Clave: grupo, alcance, inicio de la semana, `prode_groups.updated_at`, id del
+  último `sync_runs` de `kind` `prode` o `leagues` con estado `success` o `partial` (un `partial` también escribe
+  resultados), `PRODE_RESULTADO_AUTO` y `__BUILD_ID__`. Una sola lectura previa trae pertenencia, `updated_at` y el último
+  run, así que una visita repetida hace una lectura liviana a D1 en vez de la consulta de puntos (no cero lecturas: la
+  pertenencia hay que comprobarla en cada pedido). El valor cacheado guarda las filas sin `esVos` y, aparte, el id de
+  cada fila (`ids`, mismo orden); `esVos` se calcula al leer comparando con el id de quien pregunta, y los ids nunca
+  salen en la respuesta. Un valor ilegible se recalcula. Si la caché falla o no existe, se calcula igual.
+- *Interruptor*: se reutiliza `HTML_CACHE=off` (rige tras un deploy) en vez de crear `PRODE_TABLA_CACHE`: es el mismo
+  patrón y evita una variable más. Tradeoff: apagar la caché del HTML apaga también la de la tabla.
+- *Pronósticos ajenos*: `GET /api/prode/grupos/[id]/pronosticos?partido=<id>`. 409 `partido_abierto` sin datos antes
+  del cierre (`cierraPronostico` con `closed_at`); 404 uniforme para ajenos; 404 `partido_inexistente` si el partido no
+  es del prode; 400 `partido_invalido` sin parámetro. Devuelve `{pronosticos: [{nombre, homeGoals, awayGoals, pasa,
+  puntos?}]}` ordenado por puntos y nombre; `puntos` solo si el partido ya puntúa. No restringe el partido a las
+  competencias del grupo: lista solo pronósticos de integrantes, ya cerrados.
+- *Compartir*: `textoParaCompartir(tabla, {grupo, semana, enlace})` (top 10, "y N más", sin emoji). El enlace es el del
+  grupo (`/prode/grupos/[id]`, exige ser integrante), nunca el de invitación. Usa `navigator.share` y, si no existe,
+  `wa.me`.
+- *Página del grupo*: `resumenGrupo` (`grupos.ts`) decide en el servidor si el grupo tiene ligas: con ligas se monta
+  `ProdeTablaGrupo` (Semana/General, flechas sin ir al futuro, partidos con "Ver pronósticos"); sin ligas, el
+  `ProdeRanking` de siempre. No se probó con axe: la tabla usa `<th scope>`, `aria-live` y botones de 44 px.
+- *Carrera de ligas (hallazgo del paso 3)*: `actualizarGrupo` condiciona el `UPDATE`, el `INSERT OR IGNORE` de las
+  ligas nuevas y el `DELETE` de las que sobran a que todas las pedidas sigan siendo destacadas (una sola transacción);
+  agrega primero y quita después, así el grupo nunca queda vacío. Después relee el conjunto y, si no es el pedido,
+  devuelve `ligas_invalidas` y el PATCH responde 409. `crearGrupo` conserva su condición por liga: ahí una liga que
+  deja de ser destacada entre la validación y el INSERT todavía puede dejar el grupo con menos ligas (ventana mínima,
+  no corregida).
+- *Pendiente*: pruebas manuales de compartir en iPhone y Android; el aviso de "Abrilo en el navegador" es del paso 7.

@@ -1,5 +1,5 @@
 // Lógica pura de la UI del prode (sin React ni DOM), para poder probarla en Vitest.
-import { horarioArgentino } from "../../lib/prode/horario";
+import { estadoSinEmpezar, horarioArgentino } from "../../lib/prode/horario";
 
 // Igual a GOLES_MAX de lib/prode/pronosticos.ts (no se importa: arrastraría la base al bundle del cliente)
 export const GOLES_MAX = 20;
@@ -80,14 +80,15 @@ export interface FilaRanking {
   nombre: string;
   puntos: number;
   exactos?: number;
+  aciertos?: number;
   esVos: boolean;
 }
 
 function normalizarFila(f: unknown): FilaRanking | null {
   if (!f || typeof f !== "object") return null;
-  const { posicion, nombre, puntos, exactos, esVos } = f as Record<string, unknown>;
+  const { posicion, nombre, puntos, exactos, aciertos, esVos } = f as Record<string, unknown>;
   if (typeof posicion !== "number" || typeof nombre !== "string" || typeof puntos !== "number") return null;
-  return { posicion, nombre, puntos, ...(typeof exactos === "number" ? { exactos } : {}), esVos: esVos === true };
+  return { posicion, nombre, puntos, ...(typeof exactos === "number" ? { exactos } : {}), ...(typeof aciertos === "number" ? { aciertos } : {}), esVos: esVos === true };
 }
 
 // Acepta { filas: [...] } y descarta lo que no tenga forma de fila, sin tirar errores
@@ -145,4 +146,89 @@ export function textoPie({ editable, guardado, sinCambios, sinElegir }: { editab
   if (sinElegir) return "Elegí qué equipo pasa.";
   if (!guardado) return "Todavía no pronosticaste";
   return sinCambios ? "Podés cambiarlo hasta que empiece" : "Cambios sin guardar";
+}
+
+// Mismo criterio que cierraPronostico (lib/prode/horario.ts) sin el cierre fijado en D1: lo usa la pantalla para
+// decidir si ofrece "Ver pronósticos". El servidor vuelve a decidir (409 partido_abierto).
+export function partidoCerrado(iso: string, status: string | null | undefined, ahora: number): boolean {
+  const inicio = new Date(iso).getTime();
+  return !estadoSinEmpezar(status) || (!Number.isNaN(inicio) && ahora >= inicio);
+}
+
+export interface Semana {
+  desde: number;
+  hasta: number;
+}
+
+export interface PartidoTabla {
+  id: string;
+  local: string;
+  visitante: string;
+  inicio: string;
+  status: string;
+  resultado: { local: number; visitante: number } | null;
+}
+
+export interface Tabla {
+  semana: Semana | null;
+  filas: FilaRanking[];
+  partidos: PartidoTabla[];
+}
+
+function normalizarSemana(s: unknown): Semana | null {
+  const { desde, hasta } = (s ?? {}) as Record<string, unknown>;
+  return typeof desde === "number" && typeof hasta === "number" ? { desde, hasta } : null;
+}
+
+function normalizarPartido(p: unknown): PartidoTabla | null {
+  if (!p || typeof p !== "object") return null;
+  const { id, local, visitante, inicio, status, resultado } = p as Record<string, unknown>;
+  if (typeof id !== "string" || typeof local !== "string" || typeof visitante !== "string" || typeof inicio !== "string" || typeof status !== "string") return null;
+  const r = resultado as { local?: unknown; visitante?: unknown } | null;
+  return { id, local, visitante, inicio, status, resultado: r && typeof r.local === "number" && typeof r.visitante === "number" ? { local: r.local, visitante: r.visitante } : null };
+}
+
+// Respuesta de GET /api/prode/grupos/[id]/tabla; descarta lo que no tenga forma, sin tirar errores
+export function normalizarTabla(datos: unknown): Tabla {
+  const d = (datos ?? {}) as { semana?: unknown; partidos?: unknown };
+  return {
+    semana: normalizarSemana(d.semana),
+    filas: normalizarRanking(datos),
+    partidos: Array.isArray(d.partidos) ? d.partidos.flatMap((p) => normalizarPartido(p) ?? []) : [],
+  };
+}
+
+// "20/10 a 26/10": la semana Fisture va de martes a lunes (hasta es exclusivo)
+export function etiquetaSemana(semana: Semana): string {
+  return `${diaMes(semana.desde)} a ${diaMes(semana.hasta - 1)}`;
+}
+
+// Un instante dentro de la semana anterior
+export const semanaAnterior = (semana: Semana): number => semana.desde - 1;
+
+// Inicio de la semana siguiente; null si todavía no empezó (no se navega al futuro)
+export function semanaSiguiente(semana: Semana, ahora: number): number | null {
+  return semana.hasta <= ahora ? semana.hasta : null;
+}
+
+const TOPE_COMPARTIR = 10;
+
+// "20/10" en hora argentina
+function diaMes(ms: number): string {
+  const [, mes, dia] = new Date(ms - 3 * 60 * 60 * 1000).toISOString().slice(0, 10).split("-");
+  return `${dia}/${mes}`;
+}
+
+// Texto corto para WhatsApp con la tabla (docs/41 D9). `semana.hasta` es exclusivo: la semana termina el lunes.
+// El enlace es el del grupo (requiere ser integrante); nunca lleva el código de invitación.
+export function textoParaCompartir(
+  tabla: FilaRanking[],
+  { grupo, semana, enlace }: { grupo: string; semana: { desde: number; hasta: number } | null; enlace: string }
+): string {
+  const cuando = semana ? `semana ${etiquetaSemana(semana)}` : "tabla general";
+  const lineas = [`Prode ${grupo} - ${cuando}`];
+  for (const f of tabla.slice(0, TOPE_COMPARTIR)) lineas.push(`${f.posicion}. ${f.nombre} - ${f.puntos} ${f.puntos === 1 ? "pt" : "pts"}`);
+  if (tabla.length > TOPE_COMPARTIR) lineas.push(`y ${tabla.length - TOPE_COMPARTIR} más`);
+  lineas.push(`Mirá la tabla completa: ${enlace}`);
+  return lineas.join("\n");
 }
