@@ -362,6 +362,41 @@ describe("DELETE /api/cuenta", () => {
       expect(await ligasDe("gv")).toBe(0);
     });
 
+    it("G7: borrar la cuenta se lleva sus pronósticos (también los de partidos liga) y deja los de los demás (docs/41 D13)", async () => {
+      await t.DB.batch([
+        t.DB.prepare("INSERT INTO matches (id, external_id, home_team_id, away_team_id, league_id, date_time, status) VALUES ('m-liga', 'x:1', 'river', 'boca', 'test-league', 4102444800, 'scheduled'), ('m-cruce', 'x:2', 'river', 'boca', 'test-league', 4102444800, 'scheduled')"),
+        t.DB.prepare("INSERT INTO prode_matches (match_id, fase, created_at) VALUES ('m-liga', 'liga', 1), ('m-cruce', 'cuartos', 1)"),
+        t.DB.prepare(
+          "INSERT INTO prode_predictions (user_id, match_id, home_goals, away_goals, created_at, updated_at) VALUES ('user-1', 'm-liga', 1, 0, 1, 1), ('user-1', 'm-cruce', 2, 2, 1, 1), ('user-2', 'm-liga', 0, 0, 1, 1)"
+        ),
+      ]);
+      await grupo("gp", "user-2");
+      await integrante("gp", "user-2", 100);
+      await integrante("gp", "user-1", 200);
+
+      expect((await llamar()).status).toBe(200);
+
+      const pronosticos = async (userId: string) =>
+        (await t.DB.prepare("SELECT COUNT(*) AS n FROM prode_predictions WHERE user_id = ?").bind(userId).first<{ n: number }>())!.n;
+      expect(await pronosticos("user-1")).toBe(0);
+      expect(await pronosticos("user-2")).toBe(1);
+      expect(await integrantes("gp")).toEqual(["user-2"]);
+      // Los partidos son de todos: no se tocan
+      expect((await t.DB.prepare("SELECT COUNT(*) AS n FROM prode_matches").first<{ n: number }>())!.n).toBe(2);
+    });
+
+    it("G8: toda FK a users borra en cascada, salvo prode_groups.owner_id (que deleteAccount transfiere antes)", async () => {
+      // Regla: una tabla nueva que cuelgue de users debe borrarse sola con la cuenta (privacidad, docs/41 D13).
+      // Si necesita otro tratamiento, hay que sumarlo a deleteAccount y a esta excepción.
+      const tablas = (await t.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all<{ name: string }>()).results;
+      const sinCascada: string[] = [];
+      for (const { name } of tablas) {
+        const fks = (await t.DB.prepare(`PRAGMA foreign_key_list("${name}")`).all<{ table: string; from: string; on_delete: string }>()).results;
+        for (const fk of fks) if (fk.table === "users" && fk.on_delete !== "CASCADE") sinCascada.push(`${name}.${fk.from}`);
+      }
+      expect(sinCascada).toEqual(["prode_groups.owner_id"]);
+    });
+
     it("G5: la FK no deja borrar al dueño de un grupo sin transferirlo antes (RESTRICT)", async () => {
       await grupo("g5", "user-1");
       await integrante("g5", "user-1", 100);
