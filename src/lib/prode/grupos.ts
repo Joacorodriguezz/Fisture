@@ -64,6 +64,7 @@ export const MAX_GRUPOS_POR_DUENO = 10;
 
 // null: nombre inválido; "limite": el dueño ya tiene MAX_GRUPOS_POR_DUENO grupos.
 // El tope se evalúa dentro del propio INSERT (una sola sentencia atómica): dos creaciones simultáneas no lo superan.
+// Las columnas del prode entre amigos (prize, start_at, updated_at; migración 0024) van en NULL: el piloto no las usa.
 // La membresía del dueño solo se inserta si el grupo quedó creado (mismo batch).
 export async function crearGrupo(db: Database, ownerId: string, nombre: unknown, ahora = Date.now()): Promise<GrupoCreado | null | "limite"> {
   const name = normalizarNombre(nombre);
@@ -71,7 +72,7 @@ export async function crearGrupo(db: Database, ownerId: string, nombre: unknown,
   const grupo = { id: crypto.randomUUID(), name, inviteCode: generarCodigoInvitacion(), ownerId, createdAt: ahora };
   const [resGrupo] = await db.batch([
     db.insert(prodeGroups).select(
-      sql`SELECT ${grupo.id}, ${name}, ${grupo.inviteCode}, ${ownerId}, ${ahora}
+      sql`SELECT ${grupo.id}, ${name}, ${grupo.inviteCode}, ${ownerId}, ${ahora}, NULL, NULL, NULL
         WHERE (SELECT count(*) FROM prode_groups WHERE owner_id = ${ownerId}) < ${MAX_GRUPOS_POR_DUENO}`,
     ),
     db.insert(prodeGroupMembers).select(

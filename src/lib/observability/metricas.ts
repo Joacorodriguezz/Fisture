@@ -58,6 +58,9 @@ export interface MetricasAutomatizacion {
   excluidos: number;
 }
 
+// Las métricas del piloto cuentan solo los cruces de eliminatoria: los partidos `liga` (docs/41 D2) quedan afuera
+const EN_FASES = sql.raw(FASES.map((f) => `'${f}'`).join(", "));
+
 const porFaseVacio = (): PorFase => ({ octavos: 0, cuartos: 0, semifinal: 0, final: 0 });
 
 // Posición de la fase en FASES (1..n), para comparar "anterior" en SQL
@@ -83,7 +86,7 @@ async function getMetricasAutomatizacion(db: Database, auto: boolean, ahora: num
       SUM(${enEsperaSql(auto, ahora)}) AS enEspera,
       SUM(${prodeMatches.excludedAt} IS NOT NULL) AS excluidos
     FROM ${prodeMatches} JOIN ${matches} ON ${matches.id} = ${prodeMatches.matchId}
-    WHERE ${matches.source} IS NOT ${SOURCE_MANUAL} AND ${matches.status} = 'finished'
+    WHERE ${matches.source} IS NOT ${SOURCE_MANUAL} AND ${matches.status} = 'finished' AND ${prodeMatches.fase} IN (${EN_FASES})
   `);
   return {
     automaticos: { A: Number(f.reglaA ?? 0), B: Number(f.reglaB ?? 0) },
@@ -99,15 +102,17 @@ async function getMetricasProde(db: Database, auto: boolean, ahora: number): Pro
   const [fila] = await db.all<Record<string, number | null>>(sql`
     SELECT
       (SELECT COUNT(*) FROM prode_groups) AS grupos,
-      (SELECT COUNT(DISTINCT user_id) FROM prode_predictions) AS participantes,
-      (SELECT COUNT(*) FROM prode_predictions) AS pronosticos,
+      (SELECT COUNT(DISTINCT p.user_id) FROM prode_predictions p JOIN prode_matches pm ON pm.match_id = p.match_id
+        WHERE pm.fase IN (${EN_FASES})) AS participantes,
+      (SELECT COUNT(*) FROM prode_predictions p JOIN prode_matches pm ON pm.match_id = p.match_id
+        WHERE pm.fase IN (${EN_FASES})) AS pronosticos,
       (SELECT AVG(n) FROM (SELECT COUNT(*) AS n FROM prode_group_members GROUP BY group_id)) AS promedio,
       (SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM prode_group_members GROUP BY group_id)) AS maximo,
       (SELECT COUNT(*) FROM prode_matches JOIN matches ON matches.id = prode_matches.match_id
-        WHERE ${pronosticoAbiertoSql(ahora)}) AS abiertos,
-      (SELECT COUNT(*) FROM prode_matches) AS totalPartidos,
+        WHERE prode_matches.fase IN (${EN_FASES}) AND ${pronosticoAbiertoSql(ahora)}) AS abiertos,
+      (SELECT COUNT(*) FROM prode_matches WHERE fase IN (${EN_FASES})) AS totalPartidos,
       (SELECT COUNT(*) FROM prode_matches JOIN matches ON matches.id = prode_matches.match_id
-        WHERE matches.status = 'finished'
+        WHERE prode_matches.fase IN (${EN_FASES}) AND matches.status = 'finished'
           AND ${goles90Local(auto)} IS NOT NULL
           AND ${goles90Visitante(auto)} IS NOT NULL) AS conResultado
   `);
@@ -115,6 +120,7 @@ async function getMetricasProde(db: Database, auto: boolean, ahora: number): Pro
     WITH up AS (
       SELECT DISTINCT p.user_id AS u, pm.fase AS fase, ${ORDEN_FASE} AS ord
       FROM prode_predictions p JOIN prode_matches pm ON pm.match_id = p.match_id
+      WHERE pm.fase IN (${EN_FASES})
     )
     SELECT fase, COUNT(*) AS participantes,
       SUM(EXISTS (SELECT 1 FROM up a WHERE a.u = up.u AND a.ord < up.ord)) AS regresan

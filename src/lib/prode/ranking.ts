@@ -6,6 +6,7 @@ import { inArray, eq } from "drizzle-orm";
 import { prodeGroupMembers, prodeMatches, prodePredictions, users } from "../../../drizzle/schema";
 import type { Database } from "../db";
 import { NOMBRE_GENERICO } from "./grupos";
+import { FASES_ELIMINATORIA } from "./horario";
 import { puntosPorUsuario } from "./puntos";
 import { compararParticipantes } from "./reglas";
 
@@ -42,7 +43,7 @@ export async function rankingProde(db: Database, filtro: FiltroRanking = {}, aut
           .selectDistinct({ userId: prodePredictions.userId })
           .from(prodePredictions)
           .innerJoin(prodeMatches, eq(prodeMatches.matchId, prodePredictions.matchId))
-          .where(fase !== undefined ? eq(prodeMatches.fase, fase) : undefined);
+          .where(fase !== undefined ? eq(prodeMatches.fase, fase) : inArray(prodeMatches.fase, [...FASES_ELIMINATORIA]));
 
   const [{ usuarios }, nombres] = await Promise.all([
     puntosPorUsuario(db, { fase, grupoId }, auto),

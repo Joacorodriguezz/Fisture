@@ -10,6 +10,11 @@ const OFFSET_MS = 3 * 60 * 60 * 1000;
 export const FASES = ["octavos", "cuartos", "semifinal", "final"] as const;
 export type Fase = (typeof FASES)[number];
 
+// Fases de eliminatoria: los cruces curados del piloto, que requieren equipo que pasó para puntuar (docs/40 R4)
+export const FASES_ELIMINATORIA: readonly string[] = FASES;
+// Partido adoptado por pronóstico (docs/41 D1 y D2): puntúa con el marcador a 90' y sin quién pasa
+export const FASE_LIGA = "liga";
+
 const ETIQUETAS: Record<Fase, string> = {
   octavos: "Octavos de final",
   cuartos: "Cuartos de final",
@@ -75,4 +80,21 @@ export function cierraPronostico(
   if (!estadoSinEmpezar(partido.status)) return true;
   const inicio = partido.dateTime instanceof Date ? partido.dateTime.getTime() : partido.dateTime;
   return ahora.getTime() >= inicio;
+}
+
+const SEMANA_MS = 7 * 24 * 60 * 60 * 1000;
+const DIA_MS = 24 * 60 * 60 * 1000;
+const MARTES = 2;
+
+/**
+ * Semana Fisture (docs/41 D4): de martes 00:00 a lunes 23:59:59.999 en hora argentina, la que contiene a `ms`.
+ * `hasta` es exclusivo. Agrupa las copas de mitad de semana con la fecha local (viernes a lunes).
+ */
+export function semanaFisture(ms: number): { desde: number; hasta: number } {
+  // Con el desplazamiento aplicado, los métodos UTC leen la fecha y hora argentinas
+  const local = ms - OFFSET_MS;
+  const medianoche = local - (((local % DIA_MS) + DIA_MS) % DIA_MS);
+  const diasDesdeMartes = (new Date(medianoche).getUTCDay() - MARTES + 7) % 7;
+  const desde = medianoche - diasDesdeMartes * DIA_MS + OFFSET_MS;
+  return { desde, hasta: desde + SEMANA_MS };
 }

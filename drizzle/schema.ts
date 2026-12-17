@@ -418,6 +418,10 @@ export const prodeGroups = sqliteTable("prode_groups", {
     .notNull()
     .references(() => users.id, { onDelete: "restrict" }),
   createdAt: integer("created_at").notNull(), // epoch ms
+  // Prode entre amigos (migración 0024, docs/41 D3 y D11). Nullable: los grupos del piloto no los tienen.
+  prize: text("prize"), // premio, texto libre de hasta 80 caracteres
+  startAt: integer("start_at"), // epoch ms; NULL = sin límite (grupos del piloto)
+  updatedAt: integer("updated_at"), // epoch ms; clave de caché de la tabla
 });
 
 export const prodeGroupMembers = sqliteTable(
@@ -434,6 +438,23 @@ export const prodeGroupMembers = sqliteTable(
   (table) => ({
     pk: primaryKey({ columns: [table.groupId, table.userId] }),
     userIdx: index("prode_group_members_user_idx").on(table.userId),
+  })
+);
+
+// Competencias de un grupo (migración 0024, docs/41 D3). Sin filas, el grupo cuenta solo los cruces curados.
+export const prodeGroupLeagues = sqliteTable(
+  "prode_group_leagues",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => prodeGroups.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => leagues.id, { onDelete: "cascade" }),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.groupId, table.leagueId] }),
+    leagueIdx: index("prode_group_leagues_league_idx").on(table.leagueId),
   })
 );
 
