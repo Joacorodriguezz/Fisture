@@ -37,7 +37,7 @@ describe("decidirAcceso: navegación sin sesión", () => {
     }
   );
 
-  it.each(["/api/health", "/api/auth/login/google", "/api/auth/callback/google", "/api/admin/status", "/api/equipos/buscar"])(
+  it.each(["/api/health", "/api/auth/login/google", "/api/auth/callback/google", "/api/admin/status", "/api/equipos/buscar", "/api/prode/invitacion/Zq3Zq3Zq3Zq3Zq3Zq3Zq3Z"])(
     "API pública o con auth propia %s no se bloquea sin sesión",
     (ruta) => {
       expect(decidirAcceso(ruta, false)).toBe("permitir");
@@ -46,6 +46,8 @@ describe("decidirAcceso: navegación sin sesión", () => {
 
   it("no confunde prefijos parecidos", () => {
     expect(decidirAcceso("/api/healthcheck", false)).toBe("no_autorizado");
+    // Solo la invitación es pública: el resto del prode pide sesión
+    for (const ruta of ["/api/prode/partidos", "/api/prode/pronosticos", "/api/prode/invitaciones", "/api/prode/grupos/unirse"]) expect(decidirAcceso(ruta, false)).toBe("no_autorizado");
     expect(decidirAcceso("/cuentax", false)).toBe("permitir");
   });
 });
