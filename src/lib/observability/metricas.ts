@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import { matches, prodeMatches } from "../../../drizzle/schema";
 import type { Database } from "../db";
-import { FASES, esFase, type Fase } from "../prode/horario";
+import { FASES, FASE_LIGA, esFase, semanaFisture, type Fase } from "../prode/horario";
 import { enEsperaSql, goles90Local, goles90Visitante, pasaEfectivo } from "../prode/puntos";
 import { SOURCE_MANUAL } from "../prode/reglas";
 import { pronosticoAbiertoSql } from "../prode/pronosticos";
@@ -24,6 +24,8 @@ export interface Metricas {
   equiposSeguidos: number;
   // Usuarios cuyo calendario perdió acceso y esperan volver a iniciar sesión (docs/17 B4)
   calendariosSinAcceso: number;
+  // Usuarios que entraron con el login liviano y todavía no conectaron el calendario (docs/41 D6)
+  calendariosNoConectados: number;
   // Piloto del prode (docs/37, docs/38): agregados sin ids, nombres ni códigos de grupo
   prode: MetricasProde;
 }
@@ -43,6 +45,24 @@ export interface MetricasProde {
   partidos: { abiertos: number; cerrados: number; conResultado: number };
   pronosticos: number;
   automatizacion: MetricasAutomatizacion;
+  // Prode entre amigos (docs/41 §3.4): grupos con competencias y actividad de la semana Fisture
+  amigos: MetricasAmigos;
+}
+
+/**
+ * Prode entre amigos (docs/41 §3.4). La semana es la Fisture (martes a lunes, hora argentina) y un pronóstico
+ * es "de la semana" por el inicio de su partido, igual que la tabla del grupo. `gruposActivos`: grupos con
+ * competencias con al menos 3 integrantes que pronosticaron esa semana partidos que cuentan en el grupo (sus
+ * competencias, desde start_at, sin excluidos). `medianaIntegrantesActivos`: mediana de todos los integrantes
+ * de los grupos activos.
+ */
+export interface MetricasAmigos {
+  gruposConCompetencias: number;
+  gruposActivos: number;
+  medianaIntegrantesActivos: number;
+  semana: { personas: number; tambienSemanaAnterior: number };
+  // Altas cuyo primer login llegó con `next` a /prode/unirse (users.signup_source = 'invitacion')
+  altasPorInvitacion: { total: number; ultimos7Dias: number };
 }
 
 /**
@@ -56,7 +76,13 @@ export interface MetricasAutomatizacion {
   corregidos: number;
   enEspera: number;
   excluidos: number;
+  // Partidos `liga` (docs/41 D2), aparte: los números de arriba son solo de los cruces de eliminatoria.
+  // adoptados: sin contar los excluidos por el admin; enEspera: misma regla que arriba
+  liga: { adoptados: number; enEspera: number };
 }
+
+// Las métricas del piloto cuentan solo los cruces de eliminatoria: los partidos `liga` (docs/41 D2) quedan afuera
+const EN_FASES = sql.raw(FASES.map((f) => `'${f}'`).join(", "));
 
 const porFaseVacio = (): PorFase => ({ octavos: 0, cuartos: 0, semifinal: 0, final: 0 });
 
@@ -83,7 +109,14 @@ async function getMetricasAutomatizacion(db: Database, auto: boolean, ahora: num
       SUM(${enEsperaSql(auto, ahora)}) AS enEspera,
       SUM(${prodeMatches.excludedAt} IS NOT NULL) AS excluidos
     FROM ${prodeMatches} JOIN ${matches} ON ${matches.id} = ${prodeMatches.matchId}
-    WHERE ${matches.source} IS NOT ${SOURCE_MANUAL} AND ${matches.status} = 'finished'
+    WHERE ${matches.source} IS NOT ${SOURCE_MANUAL} AND ${matches.status} = 'finished' AND ${prodeMatches.fase} IN (${EN_FASES})
+  `);
+  const [l] = await db.all<Record<string, number | null>>(sql`
+    SELECT
+      SUM(${prodeMatches.excludedAt} IS NULL) AS adoptados,
+      SUM(${enEsperaSql(auto, ahora)}) AS enEspera
+    FROM ${prodeMatches} JOIN ${matches} ON ${matches.id} = ${prodeMatches.matchId}
+    WHERE ${prodeMatches.fase} = ${FASE_LIGA}
   `);
   return {
     automaticos: { A: Number(f.reglaA ?? 0), B: Number(f.reglaB ?? 0) },
@@ -91,6 +124,63 @@ async function getMetricasAutomatizacion(db: Database, auto: boolean, ahora: num
     corregidos: Number(f.corregidos ?? 0),
     enEspera: Number(f.enEspera ?? 0),
     excluidos: Number(f.excluidos ?? 0),
+    liga: { adoptados: Number(l.adoptados ?? 0), enEspera: Number(l.enEspera ?? 0) },
+  };
+}
+
+const mediana = (valores: number[]): number => {
+  if (valores.length === 0) return 0;
+  const orden = [...valores].sort((a, b) => a - b);
+  const m = Math.floor(orden.length / 2);
+  return orden.length % 2 ? orden[m] : (orden[m - 1] + orden[m]) / 2;
+};
+
+// Dos consultas: los escalares (semana, grupos, altas) y las cantidades de integrantes activos de cada grupo activo
+// (solo números, para la mediana; la mediana se calcula acá porque SQLite no la trae)
+async function getMetricasAmigos(db: Database, ahora: number): Promise<MetricasAmigos> {
+  const actual = semanaFisture(ahora);
+  const anterior = semanaFisture(actual.desde - 1);
+  // matches.date_time está en segundos
+  const desde = Math.floor(actual.desde / 1000);
+  const hasta = Math.floor(actual.hasta / 1000);
+  const desdeAnterior = Math.floor(anterior.desde / 1000);
+  // (persona, semana) distintas: esta = 1, anterior = 0
+  const pronosticaron = sql`
+    SELECT DISTINCT p.user_id AS u, CASE WHEN m.date_time >= ${desde} THEN 1 ELSE 0 END AS actual
+    FROM prode_predictions p JOIN matches m ON m.id = p.match_id JOIN prode_matches pm ON pm.match_id = p.match_id
+    WHERE m.date_time >= ${desdeAnterior} AND m.date_time < ${hasta} AND pm.excluded_at IS NULL`;
+  const [fila] = await db.all<Record<string, number | null>>(sql`
+    WITH pw AS (${pronosticaron})
+    SELECT
+      (SELECT COUNT(DISTINCT group_id) FROM prode_group_leagues) AS conCompetencias,
+      (SELECT COUNT(*) FROM pw WHERE actual = 1) AS personas,
+      (SELECT COUNT(*) FROM pw a WHERE a.actual = 1 AND EXISTS (SELECT 1 FROM pw b WHERE b.u = a.u AND b.actual = 0)) AS tambien,
+      (SELECT COUNT(*) FROM users WHERE signup_source = 'invitacion') AS altas,
+      (SELECT COUNT(*) FROM users WHERE signup_source = 'invitacion' AND created_at >= ${Math.floor(ahora / 1000) - 7 * DIA_S}) AS altas7
+  `);
+  // Activo: al menos 3 integrantes con pronósticos de la semana que cuentan en ese grupo (sus competencias, desde
+  // start_at, sin excluidos: como cuentaEnGrupoSql). La mediana es de todos sus integrantes, no solo de los activos
+  const activos = await db.all<{ n: number }>(sql`
+    WITH activos AS (
+      SELECT gm.group_id AS g
+      FROM prode_group_members gm
+      JOIN prode_groups pg ON pg.id = gm.group_id
+      JOIN prode_predictions p ON p.user_id = gm.user_id
+      JOIN matches m ON m.id = p.match_id
+      JOIN prode_matches pm ON pm.match_id = p.match_id
+      JOIN prode_group_leagues gl ON gl.group_id = gm.group_id AND gl.league_id = m.league_id
+      WHERE m.date_time >= ${desde} AND m.date_time < ${hasta} AND pm.excluded_at IS NULL
+        AND (pg.start_at IS NULL OR m.date_time * 1000 >= pg.start_at)
+      GROUP BY gm.group_id HAVING COUNT(DISTINCT gm.user_id) >= 3
+    )
+    SELECT (SELECT COUNT(*) FROM prode_group_members x WHERE x.group_id = a.g) AS n FROM activos a
+  `);
+  return {
+    gruposConCompetencias: Number(fila.conCompetencias),
+    gruposActivos: activos.length,
+    medianaIntegrantesActivos: mediana(activos.map((a) => Number(a.n))),
+    semana: { personas: Number(fila.personas), tambienSemanaAnterior: Number(fila.tambien) },
+    altasPorInvitacion: { total: Number(fila.altas), ultimos7Dias: Number(fila.altas7) },
   };
 }
 
@@ -99,15 +189,17 @@ async function getMetricasProde(db: Database, auto: boolean, ahora: number): Pro
   const [fila] = await db.all<Record<string, number | null>>(sql`
     SELECT
       (SELECT COUNT(*) FROM prode_groups) AS grupos,
-      (SELECT COUNT(DISTINCT user_id) FROM prode_predictions) AS participantes,
-      (SELECT COUNT(*) FROM prode_predictions) AS pronosticos,
+      (SELECT COUNT(DISTINCT p.user_id) FROM prode_predictions p JOIN prode_matches pm ON pm.match_id = p.match_id
+        WHERE pm.fase IN (${EN_FASES})) AS participantes,
+      (SELECT COUNT(*) FROM prode_predictions p JOIN prode_matches pm ON pm.match_id = p.match_id
+        WHERE pm.fase IN (${EN_FASES})) AS pronosticos,
       (SELECT AVG(n) FROM (SELECT COUNT(*) AS n FROM prode_group_members GROUP BY group_id)) AS promedio,
       (SELECT MAX(n) FROM (SELECT COUNT(*) AS n FROM prode_group_members GROUP BY group_id)) AS maximo,
       (SELECT COUNT(*) FROM prode_matches JOIN matches ON matches.id = prode_matches.match_id
-        WHERE ${pronosticoAbiertoSql(ahora)}) AS abiertos,
-      (SELECT COUNT(*) FROM prode_matches) AS totalPartidos,
+        WHERE prode_matches.fase IN (${EN_FASES}) AND ${pronosticoAbiertoSql(ahora)}) AS abiertos,
+      (SELECT COUNT(*) FROM prode_matches WHERE fase IN (${EN_FASES})) AS totalPartidos,
       (SELECT COUNT(*) FROM prode_matches JOIN matches ON matches.id = prode_matches.match_id
-        WHERE matches.status = 'finished'
+        WHERE prode_matches.fase IN (${EN_FASES}) AND matches.status = 'finished'
           AND ${goles90Local(auto)} IS NOT NULL
           AND ${goles90Visitante(auto)} IS NOT NULL) AS conResultado
   `);
@@ -115,6 +207,7 @@ async function getMetricasProde(db: Database, auto: boolean, ahora: number): Pro
     WITH up AS (
       SELECT DISTINCT p.user_id AS u, pm.fase AS fase, ${ORDEN_FASE} AS ord
       FROM prode_predictions p JOIN prode_matches pm ON pm.match_id = p.match_id
+      WHERE pm.fase IN (${EN_FASES})
     )
     SELECT fase, COUNT(*) AS participantes,
       SUM(EXISTS (SELECT 1 FROM up a WHERE a.u = up.u AND a.ord < up.ord)) AS regresan
@@ -136,6 +229,7 @@ async function getMetricasProde(db: Database, auto: boolean, ahora: number): Pro
     partidos: { abiertos: Number(fila.abiertos), cerrados: Number(fila.totalPartidos) - Number(fila.abiertos), conResultado: Number(fila.conResultado) },
     pronosticos: Number(fila.pronosticos),
     automatizacion: await getMetricasAutomatizacion(db, auto, ahora),
+    amigos: await getMetricasAmigos(db, ahora),
   };
 }
 
@@ -152,7 +246,8 @@ export async function getMetricas(db: Database, ahora = Date.now(), resultadoAut
       (SELECT COUNT(DISTINCT user_id) FROM calendar_syncs WHERE status = 'synced') AS usuariosConPartidos,
       (SELECT COUNT(*) FROM calendar_syncs WHERE status = 'synced') AS eventosEnCalendarios,
       (SELECT COUNT(*) FROM user_teams) AS equiposSeguidos,
-      (SELECT COUNT(*) FROM users WHERE calendar_auth_status = 'reauth_required') AS calendariosSinAcceso
+      (SELECT COUNT(*) FROM users WHERE calendar_auth_status = 'reauth_required') AS calendariosSinAcceso,
+      (SELECT COUNT(*) FROM users WHERE calendar_auth_status = 'not_connected') AS calendariosNoConectados
   `);
   return {
     usuarios: Number(fila.usuarios),
@@ -163,6 +258,7 @@ export async function getMetricas(db: Database, ahora = Date.now(), resultadoAut
     eventosEnCalendarios: Number(fila.eventosEnCalendarios),
     equiposSeguidos: Number(fila.equiposSeguidos),
     calendariosSinAcceso: Number(fila.calendariosSinAcceso),
+    calendariosNoConectados: Number(fila.calendariosNoConectados),
     prode,
   };
 }

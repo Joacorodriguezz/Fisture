@@ -1,6 +1,7 @@
 // Google Calendar API integration
 
 import { throwIfNotOk } from "./errors";
+import { descripcionEvento } from "./enlace-pronostico";
 import { matchTitle, MAX_OVERLAPS, type EventState, type OverlapItem } from "./event-state";
 
 export interface GoogleCalendarEvent {
@@ -176,14 +177,16 @@ export function formatMatchForGoogle(
   dateTime: Date,
   venue: string | null | undefined,
   reminderMinutes: number[],
-  state: EventState = "scheduled"
+  state: EventState = "scheduled",
+  // Línea "Pronosticá: ..." (docs/41 D8); solo se manda al crear: la descripción es del usuario después
+  pronostico?: string
 ): GoogleCalendarEvent {
   const endTime = new Date(dateTime);
   endTime.setHours(endTime.getHours() + 2); // Duración estimada: 2 horas
 
   return {
     summary: matchTitle(homeTeam, awayTeam, state),
-    description: `${league}\n\nAgregado con FISTURE - Fixture Sync`,
+    description: descripcionEvento(league, "Agregado con FISTURE - Fixture Sync", pronostico),
     location: venue || undefined,
     start: {
       dateTime: dateTime.toISOString(),

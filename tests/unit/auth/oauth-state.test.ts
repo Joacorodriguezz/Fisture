@@ -41,6 +41,16 @@ describe("oauth-state: cookie firmada del intento de login", () => {
     expect(await leerEstado(SECRET, cookie, esperado, AHORA)).toMatchObject({ intent: "login", userId: null });
   });
 
+  it("conserva el intent de conectar el calendario y el usuario que lo inició (docs/41 D6)", async () => {
+    const cookie = await crearEstado(SECRET, { ...datos, intent: "calendar", userId: "u-1" }, AHORA);
+    expect(await leerEstado(SECRET, cookie, esperado, AHORA)).toMatchObject({ intent: "calendar", userId: "u-1", next: "/equipos/12" });
+  });
+
+  it("un intent de calendario sin userId se trata como login: nunca como permiso de conectar", async () => {
+    const cookie = await crearEstado(SECRET, { ...datos, intent: "calendar" }, AHORA);
+    expect(await leerEstado(SECRET, cookie, esperado, AHORA)).toMatchObject({ intent: "login", userId: null });
+  });
+
   it("L6: una firma alterada se rechaza", async () => {
     const cookie = await crearEstado(SECRET, datos, AHORA);
     const [payload, firma] = cookie.split(".");

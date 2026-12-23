@@ -22,6 +22,8 @@ describe("login OAuth: inicio del flujo", () => {
     MICROSOFT_CLIENT_SECRET: "msecret",
     OAUTH_STATE_SECRET,
     KV: kv,
+    // Estos tests describen el login con calendario; el liviano (el de por defecto) tiene su describe aparte
+    LOGIN_LIVIANO: "off",
     ...extra,
   });
   const llamar = (provider: string, extraEnv: Record<string, unknown> = {}) =>
@@ -71,6 +73,38 @@ describe("login OAuth: inicio del flujo", () => {
     expect(destino.searchParams.get("scope")).toContain("offline_access");
     // Sin User.Read, Graph responde 403 en /me y el callback no obtiene el perfil
     expect(destino.searchParams.get("scope")?.split(" ")).toContain("User.Read");
+  });
+
+  describe("login liviano (docs/41 D6)", () => {
+    const scopes = (res: Response) => new URL(res.headers.get("Location")!).searchParams.get("scope")!.split(" ");
+    const params = (res: Response) => new URL(res.headers.get("Location")!).searchParams;
+
+    it.each([[undefined], ["on"], ["cualquier-cosa"]])("LOGIN_LIVIANO=%s: Google pide solo openid, email y profile", async (valor) => {
+      const res = await llamar("google", { LOGIN_LIVIANO: valor });
+      expect(scopes(res).sort()).toEqual(["email", "openid", "profile"]);
+      expect(params(res).get("include_granted_scopes")).toBe("true");
+    });
+
+    it("Google no pide refresh token ni fuerza el consentimiento en cada login", async () => {
+      const p = params(await llamar("google", { LOGIN_LIVIANO: undefined }));
+      expect(p.get("access_type")).toBeNull();
+      expect(p.get("prompt")).toBeNull();
+    });
+
+    it("Microsoft pide openid, email, profile y User.Read, sin calendario ni offline_access", async () => {
+      const res = await llamar("microsoft", { LOGIN_LIVIANO: undefined });
+      expect(scopes(res).sort()).toEqual(["User.Read", "email", "openid", "profile"]);
+    });
+
+    it("LOGIN_LIVIANO=off vuelve exactamente al login con calendario", async () => {
+      const g = await llamar("google", { LOGIN_LIVIANO: "off" });
+      expect(scopes(g)).toContain("https://www.googleapis.com/auth/calendar.events");
+      expect(params(g).get("access_type")).toBe("offline");
+      expect(params(g).get("prompt")).toBe("consent");
+      expect(params(g).get("include_granted_scopes")).toBeNull();
+      const m = await llamar("microsoft", { LOGIN_LIVIANO: "off" });
+      expect(scopes(m)).toEqual(expect.arrayContaining(["Calendars.ReadWrite", "offline_access", "User.Read"]));
+    });
   });
 
   it("L1: responde 302, no escribe en KV y deja el estado en una cookie HttpOnly", async () => {

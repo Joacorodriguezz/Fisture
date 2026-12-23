@@ -85,6 +85,15 @@ CREATE TABLE `oauth_identities` (
 CREATE UNIQUE INDEX `oauth_identities_provider_id_idx` ON `oauth_identities` (`provider`,`provider_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `oauth_identities_user_provider_idx` ON `oauth_identities` (`user_id`,`provider`);--> statement-breakpoint
 CREATE INDEX `oauth_identities_user_id_idx` ON `oauth_identities` (`user_id`);--> statement-breakpoint
+CREATE TABLE `prode_group_leagues` (
+	`group_id` text NOT NULL,
+	`league_id` text NOT NULL,
+	PRIMARY KEY(`group_id`, `league_id`),
+	FOREIGN KEY (`group_id`) REFERENCES `prode_groups`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`league_id`) REFERENCES `leagues`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `prode_group_leagues_league_idx` ON `prode_group_leagues` (`league_id`);--> statement-breakpoint
 CREATE TABLE `prode_group_members` (
 	`group_id` text NOT NULL,
 	`user_id` text NOT NULL,
@@ -101,6 +110,9 @@ CREATE TABLE `prode_groups` (
 	`invite_code` text NOT NULL,
 	`owner_id` text NOT NULL,
 	`created_at` integer NOT NULL,
+	`prize` text,
+	`start_at` integer,
+	`updated_at` integer,
 	FOREIGN KEY (`owner_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE restrict
 );
 --> statement-breakpoint
@@ -216,7 +228,8 @@ CREATE TABLE `users` (
 	`calendar_reconciled_at` integer,
 	`calendar_auth_status` text DEFAULT 'ok' NOT NULL,
 	`onboarded_at` integer,
-	`display_name` text
+	`display_name` text,
+	`signup_source` text
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `users_email_unique` ON `users` (`email`);--> statement-breakpoint

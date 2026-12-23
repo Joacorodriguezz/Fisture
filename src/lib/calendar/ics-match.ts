@@ -2,6 +2,7 @@
 // archivo, Apple Calendar actualice el evento en lugar de duplicarlo (A7, D14).
 
 import type { CalendarEvent } from "./ics";
+import { descripcionEvento } from "./enlace-pronostico";
 import { eventState, matchTitle } from "./event-state";
 
 const DURACION_PARTIDO_MS = 2 * 60 * 60 * 1000;
@@ -14,14 +15,14 @@ export interface IcsMatch {
   updatedAt: Date | null;
 }
 
-export function matchToIcsEvent(match: IcsMatch, home: string, away: string, league: string): CalendarEvent {
+export function matchToIcsEvent(match: IcsMatch, home: string, away: string, league: string, pronostico?: string): CalendarEvent {
   const state = eventState(match.status);
   const startTime = new Date(match.dateTime);
 
   return {
     id: match.id,
     title: matchTitle(home, away, state),
-    description: `${league}\n\nGenerado con FISTURE`,
+    description: descripcionEvento(league, "Generado con FISTURE", pronostico),
     location: match.venue || undefined,
     startTime,
     endTime: new Date(startTime.getTime() + DURACION_PARTIDO_MS),

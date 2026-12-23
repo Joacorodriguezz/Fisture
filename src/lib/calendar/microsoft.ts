@@ -1,5 +1,6 @@
 // Microsoft Graph Calendar API integration
 
+import { descripcionEvento } from "./enlace-pronostico";
 import { throwIfNotOk } from "./errors";
 import { matchTitle, MAX_OVERLAPS, type EventState, type OverlapItem } from "./event-state";
 
@@ -148,7 +149,9 @@ export function formatMatchForMicrosoft(
   dateTime: Date,
   venue: string | null | undefined,
   reminderMinutes: number[],
-  state: EventState = "scheduled"
+  state: EventState = "scheduled",
+  // Línea "Pronosticá: ..." (docs/41 D8); solo se manda al crear: el cuerpo es del usuario después
+  pronostico?: string
 ): MicrosoftCalendarEvent {
   const endTime = new Date(dateTime);
   endTime.setHours(endTime.getHours() + 2);
@@ -165,7 +168,7 @@ export function formatMatchForMicrosoft(
     subject: matchTitle(homeTeam, awayTeam, state),
     body: {
       contentType: "text",
-      content: `${league}\n\nAgregado con FISTURE - Fixture Sync`,
+      content: descripcionEvento(league, "Agregado con FISTURE - Fixture Sync", pronostico),
     },
     start: {
       dateTime: formatDateTime(dateTime),

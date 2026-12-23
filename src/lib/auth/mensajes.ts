@@ -20,6 +20,15 @@ export function mensajeErrorAuth(codigo: string, proveedor: string | null | unde
       return `No pudimos obtener un email de tu cuenta${nombre ? ` de ${nombre}` : ""}. Probá con otro proveedor.`;
     case "vinculo_sesion":
       return "Tu sesión cambió. Volvé a intentarlo.";
+    // Conectar el calendario (docs/41 D6). El primero es genérico a propósito: no dice de quién es la otra cuenta
+    case "calendario_identidad":
+      return "No pudimos conectar el calendario. Elegí la misma cuenta con la que entraste a FISTURE.";
+    case "calendario_no_otorgado":
+      return `No diste permiso para usar tu calendario${nombre ? ` de ${nombre}` : ""}. Tenés que aceptarlo para agregar partidos.`;
+    case "calendario_otro_proveedor":
+      return `Tu calendario es el de ${nombre ?? "tu otra cuenta"}. Cambiar de calendario todavía no se puede.`;
+    case "calendario_no_conectado":
+      return "Todavía no conectaste tu calendario. Conectalo para agregar partidos.";
     default:
       return null;
   }

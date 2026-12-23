@@ -15,6 +15,9 @@ export interface ResultadoLotes {
   limitado: boolean;
   retryAfter: string | null;
   sinSesion: boolean;
+  // El usuario no conectó su calendario (409 calendario_no_conectado): se corta y la UI ofrece conectarlo
+  sinCalendario: boolean;
+  proveedor: string | null;
 }
 
 interface Opciones {
@@ -27,7 +30,7 @@ interface Opciones {
 // para pedir login; cualquier otro error del lote cuenta sus partidos como fallidos y sigue con los demás.
 export async function sincronizarEnLotes(matchIds: readonly string[], { enviar, onProgreso, tamano }: Opciones): Promise<ResultadoLotes> {
   const lotes = partirEnLotes(matchIds, tamano);
-  const r: ResultadoLotes = { ok: 0, fallo: 0, limitado: false, retryAfter: null, sinSesion: false };
+  const r: ResultadoLotes = { ok: 0, fallo: 0, limitado: false, retryAfter: null, sinSesion: false, sinCalendario: false, proveedor: null };
   let hechos = 0;
   for (const lote of lotes) {
     onProgreso?.(hechos, matchIds.length);
@@ -42,6 +45,14 @@ export async function sincronizarEnLotes(matchIds: readonly string[], { enviar, 
     if (res.status === 401) {
       r.sinSesion = true;
       return r;
+    }
+    if (res.status === 409) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string; provider?: string };
+      if (data.error === "calendario_no_conectado") {
+        r.sinCalendario = true;
+        r.proveedor = typeof data.provider === "string" ? data.provider : null;
+        return r;
+      }
     }
     if (res.status === 429) {
       r.limitado = true;

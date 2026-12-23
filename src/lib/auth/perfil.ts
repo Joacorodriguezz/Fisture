@@ -1,11 +1,14 @@
 // Intercambia el code por tokens y arma la identidad que informa el proveedor (docs/18 §3.2, paso 2).
 import { decodeIdToken } from "arctic";
 import { createGoogleProvider, createMicrosoftProvider } from "./providers";
-import { emailVerificado, normalizarEmail, oidCoincide, type PerfilIdentidad, type Proveedor, type TokensProveedor } from "./identity";
+import { emailVerificado, normalizarEmail, otorgaCalendario, oidCoincide, type PerfilIdentidad, type Proveedor, type TokensProveedor } from "./identity";
 
 export interface ResultadoProveedor {
   perfil: PerfilIdentidad;
   tokens: TokensProveedor;
+  // ¿Este login otorgó el permiso de calendario? (docs/41 D6). `scopesInformados` false: el proveedor no mandó `scope`
+  otorgaCalendario: boolean;
+  scopesInformados: boolean;
 }
 
 interface TokensArctic {
@@ -13,7 +16,17 @@ interface TokensArctic {
   refreshToken(): string;
   accessTokenExpiresAt(): Date;
   idToken(): string;
+  hasScopes(): boolean;
+  scopes(): string[];
 }
+
+const scopesInformados = (tokens: TokensArctic): boolean => {
+  try {
+    return tokens.hasScopes();
+  } catch {
+    return false;
+  }
+};
 
 // El proveedor no siempre reenvía el refresh token (Google solo al consentir): null y se conserva el anterior
 function leerTokens(tokens: TokensArctic): TokensProveedor {
@@ -53,6 +66,8 @@ export async function obtenerIdentidad(env: Env, provider: Proveedor, code: stri
     const email = normalizarEmail(claims.email);
     return {
       tokens: leerTokens(tokens),
+      otorgaCalendario: otorgaCalendario(provider, tokens),
+      scopesInformados: scopesInformados(tokens),
       perfil: {
         provider,
         providerId: sub,
@@ -83,6 +98,8 @@ export async function obtenerIdentidad(env: Env, provider: Proveedor, code: stri
 
   return {
     tokens: leerTokens(tokens),
+    otorgaCalendario: otorgaCalendario(provider, tokens),
+    scopesInformados: scopesInformados(tokens),
     perfil: {
       provider,
       providerId,

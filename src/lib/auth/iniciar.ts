@@ -4,6 +4,7 @@ import type { AstroCookies } from "astro";
 import { generateCodeVerifier, generateState } from "arctic";
 import { createGoogleProvider, createMicrosoftProvider, type OAuthProvider } from "./providers";
 import { OAUTH_STATE_TTL_SEGUNDOS, crearEstado, nombreCookieEstado } from "./oauth-state";
+import { loginLiviano } from "./identity";
 
 export async function iniciarAutorizacion(opciones: {
   env: Env;
@@ -11,7 +12,7 @@ export async function iniciarAutorizacion(opciones: {
   cookies: AstroCookies;
   provider: OAuthProvider;
   next: string | null;
-  intent?: "login" | "link";
+  intent?: "login" | "link" | "calendar";
   userId?: string;
 }): Promise<string> {
   const { env, secret, cookies, provider, next, intent, userId } = opciones;
@@ -27,7 +28,7 @@ export async function iniciarAutorizacion(opciones: {
       codeVerifier,
       provider,
       next,
-      ...(intent === "link" ? { intent, userId } : {}),
+      ...(intent === "link" || intent === "calendar" ? { intent, userId } : {}),
     }),
     {
       path: "/api/auth",
@@ -39,18 +40,30 @@ export async function iniciarAutorizacion(opciones: {
     }
   );
 
+  // Solo el login pide menos (docs/41 D6). Vincular y conectar el calendario piden el calendario completo
+  const liviano = (intent ?? "login") === "login" && loginLiviano(env);
   let authUrl: URL;
 
   if (provider === "google") {
     const google = createGoogleProvider(env);
-    authUrl = google.createAuthorizationURL(state, codeVerifier, [
-      "openid",
-      "email",
-      "profile",
-      "https://www.googleapis.com/auth/calendar.events",
-    ]);
-    authUrl.searchParams.set("access_type", "offline");
-    authUrl.searchParams.set("prompt", "consent");
+    if (liviano) {
+      authUrl = google.createAuthorizationURL(state, codeVerifier, ["openid", "email", "profile"]);
+      // Si el usuario ya dio el calendario, el token de este login lo sigue incluyendo (y no se le pide de nuevo).
+      // Sin access_type=offline ni prompt=consent: sin calendario no hace falta refresh token, y así no se
+      // vuelve a mostrar la pantalla de consentimiento en cada ingreso.
+      authUrl.searchParams.set("include_granted_scopes", "true");
+    } else {
+      authUrl = google.createAuthorizationURL(state, codeVerifier, [
+        "openid",
+        "email",
+        "profile",
+        "https://www.googleapis.com/auth/calendar.events",
+      ]);
+      authUrl.searchParams.set("access_type", "offline");
+      authUrl.searchParams.set("prompt", "consent");
+      // Conectar el calendario es incremental: se suma a lo que el usuario ya otorgó
+      if (intent === "calendar") authUrl.searchParams.set("include_granted_scopes", "true");
+    }
   } else {
     const microsoft = createMicrosoftProvider(env);
     authUrl = microsoft.createAuthorizationURL(state, codeVerifier, [
@@ -59,8 +72,7 @@ export async function iniciarAutorizacion(opciones: {
       "profile",
       // Lo exige Graph para leer /me en el callback (sin él responde 403)
       "User.Read",
-      "Calendars.ReadWrite",
-      "offline_access",
+      ...(liviano ? [] : ["Calendars.ReadWrite", "offline_access"]),
     ]);
   }
 

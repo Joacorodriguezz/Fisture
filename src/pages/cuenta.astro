@@ -12,6 +12,7 @@ import { createDb } from "../lib/db";
 import { getPreferences } from "../lib/db/preferences";
 import { providerLabel } from "../lib/format";
 import { mensajeErrorAuth, nombreProveedor } from "../lib/auth/mensajes";
+import { conectarCalendarioHref } from "../lib/auth/guards";
 import { oauthIdentities } from "../../drizzle/schema";
 import { eq } from "drizzle-orm";
 
@@ -35,14 +36,23 @@ const proveedores = (["google", "microsoft"] as const).map((p) => ({
   activo: user.provider === p,
   desvinculable: vinculadas.has(p) && user.provider !== p && vinculadas.size > 1,
 }));
+// Calendario (docs/41 D6): 'ok' conectado, 'not_connected' nunca lo conectó (login liviano), 'reauth_required' perdió el acceso.
+// Se conecta el del proveedor activo; sin calendario conectado también cualquier proveedor vinculado
+const estadoCalendario = user.calendarAuthStatus === "not_connected" || user.calendarAuthStatus === "reauth_required" ? user.calendarAuthStatus : "ok";
+const proveedoresCalendario = (["google", "microsoft"] as const).filter(
+  (p) => p === user.provider || (estadoCalendario === "not_connected" && vinculadas.has(p))
+);
 const codigoAviso = Astro.url.searchParams.get("error");
 const vinculado = nombreProveedor(Astro.url.searchParams.get("vinculado"));
+const calendarioConectado = Astro.url.searchParams.get("calendario") === "conectado";
 const avisoEsError = codigoAviso !== null;
 const aviso = codigoAviso
   ? mensajeErrorAuth(codigoAviso, Astro.url.searchParams.get("proveedor")) ?? "No pudimos completar la operación. Probá de nuevo."
   : vinculado
     ? `Vinculaste ${vinculado} a tu cuenta.`
-    : null;
+    : calendarioConectado
+      ? "Conectaste tu calendario."
+      : null;
 const nombre = user.name?.trim() || user.email.split("@")[0];
 const inicial = nombre.charAt(0).toUpperCase();
 
@@ -112,6 +122,29 @@ const preferencias = [
         {aviso}
       </div>
     )}
+
+    <div style="display:flex;flex-direction:column" id="calendario">
+      <BarraSeccion tono="tinta">Calendario</BarraSeccion>
+      <div class="cf-pref" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px 16px;padding:16px 12px;border-bottom:1px solid var(--linea)">
+        <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:2px">
+          <span style="font:700 17px/20px var(--font-rotulo);text-transform:uppercase">
+            {estadoCalendario === "ok" ? `Conectado con ${nombreProveedor(user.provider)}` : estadoCalendario === "reauth_required" ? "Hay que volver a autorizar" : "No conectado"}
+          </span>
+          <span style="font:400 14px/19px var(--font-texto);color:var(--tinta-suave)">
+            {estadoCalendario === "ok"
+              ? "Los partidos que agregás se crean en ese calendario."
+              : estadoCalendario === "reauth_required"
+                ? "Perdimos el acceso a tu calendario. Volvé a darlo para que tus partidos sigan al día."
+                : "Iniciar sesión no da acceso a tu calendario. Conectalo para agregar partidos; para el prode no hace falta."}
+          </span>
+        </div>
+        {estadoCalendario !== "ok" && proveedoresCalendario.map((p) => (
+          <Boton href={conectarCalendarioHref(p)}>
+            {proveedoresCalendario.length > 1 ? `Conectar calendario de ${nombreProveedor(p)}` : "Conectar calendario"}
+          </Boton>
+        ))}
+      </div>
+    </div>
 
     <div style="display:flex;flex-direction:column">
       <BarraSeccion tono="tinta">Cuentas vinculadas</BarraSeccion>

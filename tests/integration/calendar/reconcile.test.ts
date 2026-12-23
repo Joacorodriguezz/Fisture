@@ -337,6 +337,23 @@ describe("reconcileCalendarBatch", () => {
     });
   });
 
+  describe("calendario sin conectar (docs/41 D6)", () => {
+    it("un usuario not_connected con eventos pendientes y auto-sync no entra en la cola: no se llama al proveedor ni se toca su estado", async () => {
+      await pendiente("u1");
+      await pendiente("u2");
+      await seguir("u1");
+      await reprogramar("m1");
+      await t.DB.prepare("UPDATE users SET calendar_auth_status = 'not_connected' WHERE id = 'u1'").run();
+
+      const r = await lote({ corte: MS });
+
+      expect(r.usuarios).toBe(1); // solo u2
+      expect(await columna("u1", "calendar_auth_status")).toBe("not_connected");
+      expect(await columna("u1", "calendar_reconciled_at")).toBeNull();
+      expect(falso.llamadas.update).toBe(1);
+    });
+  });
+
   describe("autenticación caída (B4, C-07, C-08)", () => {
     it("C-07: un error de token (invalid_grant) marca al usuario reauth_required, no marca los eventos como failed y no vuelve a la cola", async () => {
       await pendiente("u1");
